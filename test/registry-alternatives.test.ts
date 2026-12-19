@@ -10,6 +10,19 @@ describe('alternatives', () => {
     expect(alt!.minNodeVersion).toBe('22');
   });
 
+  it('suggests sass for deprecated node-sass', () => {
+    const alt = getAlternativeSuggestion('node-sass');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toBe('sass');
+  });
+
+  it('suggests native fetch for deprecated request', () => {
+    const alt = getAlternativeSuggestion('request');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toContain('fetch()');
+    expect(alt!.minNodeVersion).toBe('20');
+  });
+
   it('returns undefined for unknown packages', () => {
     expect(getAlternativeSuggestion('some-random-pkg')).toBeUndefined();
   });
