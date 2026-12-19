@@ -6,15 +6,67 @@ import type {
   VulnerabilityResult,
 } from '../types.js';
 
-function compareSemver(a: string, b: string): number {
-  const pa = a.split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const pb = b.split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) {
-      return (pa[i] ?? 0) - (pb[i] ?? 0);
+function parseSemver(value: string): { core: number[]; pre: string[] | null } {
+  // Ignore build metadata per SemVer 2.0.0.
+  const withoutBuild = value.split('+', 1)[0] ?? value;
+  const hyphen = withoutBuild.indexOf('-');
+  const coreStr = hyphen === -1 ? withoutBuild : withoutBuild.slice(0, hyphen);
+  const preStr = hyphen === -1 ? null : withoutBuild.slice(hyphen + 1);
+  const core = coreStr.split('.').map((n) => {
+    const parsed = Number.parseInt(n, 10);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  });
+  const pre = preStr === null || preStr === '' ? null : preStr.split('.');
+  return { core, pre };
+}
+
+function isNumericIdentifier(id: string): boolean {
+  return /^[0-9]+$/.test(id);
+}
+
+function comparePrerelease(a: string[], b: string[]): number {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const ai = a[i];
+    const bi = b[i];
+    // A smaller set of pre-release fields has lower precedence than a larger
+    // set, if all preceding identifiers are equal.
+    if (ai === undefined) return -1;
+    if (bi === undefined) return 1;
+    if (ai === bi) continue;
+
+    const aNum = isNumericIdentifier(ai);
+    const bNum = isNumericIdentifier(bi);
+    // Numeric identifiers always have lower precedence than non-numeric.
+    if (aNum && bNum) {
+      const diff = Number.parseInt(ai, 10) - Number.parseInt(bi, 10);
+      if (diff !== 0) return diff < 0 ? -1 : 1;
+      continue;
     }
+    if (aNum !== bNum) return aNum ? -1 : 1;
+
+    // Alphanumeric identifiers compared lexically in ASCII sort order.
+    if (ai < bi) return -1;
+    if (ai > bi) return 1;
   }
-  return a.localeCompare(b);
+  return 0;
+}
+
+export function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+
+  for (let i = 0; i < 3; i++) {
+    const av = pa.core[i] ?? 0;
+    const bv = pb.core[i] ?? 0;
+    if (av !== bv) return av < bv ? -1 : 1;
+  }
+
+  // Same core: a pre-release version has lower precedence than the normal version.
+  if (pa.pre === null && pb.pre === null) return 0;
+  if (pa.pre === null) return 1;
+  if (pb.pre === null) return -1;
+  return comparePrerelease(pa.pre, pb.pre);
 }
 
 /**

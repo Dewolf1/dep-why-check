@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildVerdict } from '../src/formatters/plain-english.js';
+import { buildVerdict, compareSemver } from '../src/formatters/plain-english.js';
 import type { GraphAnalysis, RegistryInfo, UsageAnalysis, VulnerabilityResult } from '../src/types.js';
 
 const cleanRegistry: RegistryInfo = {
@@ -356,6 +356,55 @@ describe('verdict engine (plain-english)', () => {
     const verdict = buildVerdict(makeGraph(), unusedUsage, cleanRegistry, vulns);
     expect(verdict.headline).toContain('upgrade to 4.17.21 (1 with no fix available)');
     expect(verdict.headline).toContain('3 known vulnerabilities');
+  });
+});
+
+describe('compareSemver', () => {
+  it('ranks release above pre-release for the same core version', () => {
+    expect(compareSemver('3.0.0-beta.1', '3.0.0')).toBe(-1);
+    expect(compareSemver('3.0.0', '3.0.0-beta.1')).toBe(1);
+    expect(compareSemver('1.0.0-alpha', '1.0.0')).toBe(-1);
+  });
+
+  it('orders pre-release identifiers: alpha.1 < beta.1 < beta.2 < beta.10 < release', () => {
+    const versions = ['3.0.0', '3.0.0-beta.10', '3.0.0-beta.2', '3.0.0-alpha.1', '3.0.0-beta.1'];
+    const sorted = [...versions].sort(compareSemver);
+    expect(sorted).toEqual([
+      '3.0.0-alpha.1',
+      '3.0.0-beta.1',
+      '3.0.0-beta.2',
+      '3.0.0-beta.10',
+      '3.0.0',
+    ]);
+  });
+
+  it('compares numeric pre-release identifiers numerically and numeric < alphanumeric', () => {
+    expect(compareSemver('3.0.0-beta.2', '3.0.0-beta.10')).toBe(-1);
+    expect(compareSemver('1.0.0-1', '1.0.0-alpha')).toBe(-1);
+    expect(compareSemver('1.0.0-alpha', '1.0.0-1')).toBe(1);
+  });
+
+  it('treats a shorter pre-release identifier list as lower precedence when prefixes match', () => {
+    expect(compareSemver('1.0.0-alpha', '1.0.0-alpha.1')).toBe(-1);
+    expect(compareSemver('1.0.0-alpha.1', '1.0.0-alpha')).toBe(1);
+  });
+
+  it('ignores build metadata when comparing versions', () => {
+    expect(compareSemver('1.0.0+build.2', '1.0.0+build.1')).toBe(0);
+    expect(compareSemver('1.0.0-beta.1+exp.sha.5114f85', '1.0.0-beta.1+build.99')).toBe(0);
+    expect(compareSemver('1.0.0+build.1', '1.0.0-beta.1')).toBe(1);
+  });
+
+  it('picks the highest pre-release fixed version when no release fix exists', () => {
+    const vulns: VulnerabilityResult = {
+      vulnerabilities: [
+        { id: 'GHSA-1', summary: 'Issue 1', fixedVersion: '3.0.0-beta.1' },
+        { id: 'GHSA-2', summary: 'Issue 2', fixedVersion: '3.0.0-beta.10' },
+        { id: 'GHSA-3', summary: 'Issue 3', fixedVersion: '3.0.0-alpha.1' },
+      ],
+    };
+    const verdict = buildVerdict(makeGraph(), unusedUsage, cleanRegistry, vulns);
+    expect(verdict.headline).toContain('upgrade to 3.0.0-beta.10');
   });
 });
 
