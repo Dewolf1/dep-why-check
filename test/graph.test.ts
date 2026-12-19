@@ -173,3 +173,190 @@ describe('lockfile + graph analyzer (real fixtures)', () => {
     expect(analysis.blastRadius.peerAffectedRootDeps).toEqual(['connect-redis']);
   });
 });
+
+describe('npm: aliases declared by transitive dependencies', () => {
+  it('resolves a nested alias edge to the nested package and records alias info (v3)', () => {
+    const graph = parseNpmLockfile({
+      name: 'nested-alias-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': {
+          name: 'nested-alias-app',
+          version: '1.0.0',
+          dependencies: { 'pkg-a': '^1.0.0' },
+        },
+        'node_modules/pkg-a': {
+          version: '1.0.0',
+          dependencies: { 'my-ms': 'npm:ms@^2.0.0' },
+        },
+        'node_modules/pkg-a/node_modules/my-ms': { name: 'ms', version: '2.1.3' },
+      },
+    });
+
+    const pkgA = graph.nodes.get('node_modules/pkg-a')!;
+    expect(pkgA.edges).toContainEqual({
+      name: 'my-ms',
+      targetId: 'node_modules/pkg-a/node_modules/my-ms',
+      kind: 'prod',
+      versionRange: 'npm:ms@^2.0.0',
+    });
+
+    const aliased = graph.nodes.get('node_modules/pkg-a/node_modules/my-ms')!;
+    expect(aliased.name).toBe('ms');
+    expect(aliased.alias).toBe('my-ms');
+    expect(graph.byName.get('ms')).toEqual(['node_modules/pkg-a/node_modules/my-ms']);
+    expect(graph.byName.get('my-ms')).toEqual(['node_modules/pkg-a/node_modules/my-ms']);
+
+    const analysis = analyzeGraph(graph, 'ms');
+    expect(analysis.found).toBe(true);
+    expect(analysis.instances.map((i) => i.nodeId)).toEqual([
+      'node_modules/pkg-a/node_modules/my-ms',
+    ]);
+    expect(analysis.instances[0].isDirect).toBe(false);
+    expect(analysis.instances[0].alias).toBe('my-ms');
+    expect(analysis.instances[0].shortestChain.steps.map((s) => s.name)).toEqual([
+      'nested-alias-app',
+      'pkg-a',
+      'ms',
+    ]);
+    expect(analysis.instances[0].shortestChain.steps[1].kind).toBe('prod');
+    expect(analysis.instances[0].shortestChain.steps[2].alias).toBe('my-ms');
+    expect(analysis.instances[0].dependents).toContainEqual(
+      expect.objectContaining({ nodeId: 'node_modules/pkg-a', name: 'pkg-a', kind: 'prod' }),
+    );
+    expect(analysis.blastRadius.affectedRootDeps).toEqual(['pkg-a']);
+  });
+
+  it('resolves a hoisted alias declared by a transitive dependency (v3)', () => {
+    const graph = parseNpmLockfile({
+      name: 'hoisted-alias-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': {
+          name: 'hoisted-alias-app',
+          version: '1.0.0',
+          dependencies: { 'pkg-a': '^1.0.0' },
+        },
+        'node_modules/pkg-a': {
+          version: '1.0.0',
+          dependencies: { 'my-ms': 'npm:ms@^2.0.0' },
+        },
+        'node_modules/my-ms': { name: 'ms', version: '2.1.3' },
+      },
+    });
+
+    expect(graph.nodes.get('node_modules/pkg-a')!.edges).toContainEqual({
+      name: 'my-ms',
+      targetId: 'node_modules/my-ms',
+      kind: 'prod',
+      versionRange: 'npm:ms@^2.0.0',
+    });
+
+    const analysis = analyzeGraph(graph, 'ms');
+    expect(analysis.instances.map((i) => i.nodeId)).toEqual(['node_modules/my-ms']);
+    expect(analysis.instances[0].shortestChain.steps.map((s) => s.name)).toEqual([
+      'hoisted-alias-app',
+      'pkg-a',
+      'ms',
+    ]);
+  });
+
+  it('infers alias metadata from the npm: spec when a v2 package entry omits name', () => {
+    const graph = parseNpmLockfile({
+      name: 'alias-v2-app',
+      version: '1.0.0',
+      lockfileVersion: 2,
+      requires: true,
+      packages: {
+        '': { name: 'alias-v2-app', version: '1.0.0', dependencies: { 'pkg-a': '^1.0.0' } },
+        'node_modules/pkg-a': {
+          version: '1.0.0',
+          dependencies: { 'my-ms': 'npm:ms@2.0.0' },
+        },
+        'node_modules/pkg-a/node_modules/my-ms': {
+          version: '2.0.0',
+          resolved: 'https://registry.npmjs.org/ms/-/ms-2.0.0.tgz',
+        },
+      },
+      dependencies: {
+        'pkg-a': {
+          version: '1.0.0',
+          requires: { 'my-ms': 'npm:ms@2.0.0' },
+          dependencies: {
+            'my-ms': {
+              version: 'npm:ms@2.0.0',
+              resolved: 'https://registry.npmjs.org/ms/-/ms-2.0.0.tgz',
+            },
+          },
+        },
+      },
+    });
+
+    const aliased = graph.nodes.get('node_modules/pkg-a/node_modules/my-ms')!;
+    expect(aliased.name).toBe('ms');
+    expect(aliased.alias).toBe('my-ms');
+    expect(graph.byName.get('ms')).toEqual(['node_modules/pkg-a/node_modules/my-ms']);
+    expect(graph.byName.get('my-ms')).toEqual(['node_modules/pkg-a/node_modules/my-ms']);
+
+    const analysis = analyzeGraph(graph, 'ms');
+    expect(analysis.found).toBe(true);
+    expect(analysis.instances[0].shortestChain.steps.map((s) => s.name)).toEqual([
+      'alias-v2-app',
+      'pkg-a',
+      'ms',
+    ]);
+  });
+
+  it('prefers the nearest nested alias over a hoisted copy and keeps both indexed', () => {
+    const graph = parseNpmLockfile({
+      name: 'deep-alias-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'deep-alias-app', version: '1.0.0', dependencies: { 'pkg-a': '^1.0.0' } },
+        'node_modules/pkg-a': { version: '1.0.0', dependencies: { 'pkg-b': '^1.0.0' } },
+        'node_modules/pkg-a/node_modules/pkg-b': {
+          version: '1.0.0',
+          dependencies: { 'my-ms': 'npm:ms@^2.0.0' },
+        },
+        // Nested alias hoisted to pkg-a's node_modules, without a `name` field.
+        'node_modules/pkg-a/node_modules/my-ms': { version: '2.1.3' },
+        // Same alias hoisted at the root as well.
+        'node_modules/my-ms': { name: 'ms', version: '2.0.0' },
+      },
+    });
+
+    const pkgB = graph.nodes.get('node_modules/pkg-a/node_modules/pkg-b')!;
+    expect(pkgB.edges).toContainEqual({
+      name: 'my-ms',
+      targetId: 'node_modules/pkg-a/node_modules/my-ms',
+      kind: 'prod',
+      versionRange: 'npm:ms@^2.0.0',
+    });
+
+    const nested = graph.nodes.get('node_modules/pkg-a/node_modules/my-ms')!;
+    expect(nested.name).toBe('ms');
+    expect(nested.alias).toBe('my-ms');
+    expect([...(graph.byName.get('ms') ?? [])].sort()).toEqual([
+      'node_modules/my-ms',
+      'node_modules/pkg-a/node_modules/my-ms',
+    ]);
+
+    const analysis = analyzeGraph(graph, 'ms');
+    expect(analysis.instances.map((i) => i.nodeId).sort()).toEqual([
+      'node_modules/my-ms',
+      'node_modules/pkg-a/node_modules/my-ms',
+    ]);
+    const nestedInstance = analysis.instances.find(
+      (i) => i.nodeId === 'node_modules/pkg-a/node_modules/my-ms',
+    )!;
+    expect(nestedInstance.shortestChain.steps.map((s) => s.name)).toEqual([
+      'deep-alias-app',
+      'pkg-a',
+      'pkg-b',
+      'ms',
+    ]);
+  });
+});

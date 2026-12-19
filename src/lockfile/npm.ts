@@ -23,6 +23,31 @@ interface NpmLockfileRaw {
   packages?: Record<string, NpmLockPackageEntry>;
 }
 
+export interface NpmAliasSpec {
+  /** Real package name the alias points at, e.g. "ms" for "npm:ms@^2.0.0". */
+  name: string;
+  /** Version range after the real package name, e.g. "^2.0.0". */
+  range: string;
+}
+
+/**
+ * Parse an `npm:` alias specifier as declared in a dependency map.
+ * Examples:
+ * - "npm:ms@^2.0.0" -> { name: "ms", range: "^2.0.0" }
+ * - "npm:@scope/pkg@1.2.3" -> { name: "@scope/pkg", range: "1.2.3" }
+ * - "npm:ms" -> { name: "ms", range: "*" }
+ * Returns undefined when the specifier is not an alias.
+ */
+export function parseNpmAliasSpec(spec: string | undefined): NpmAliasSpec | undefined {
+  if (!spec || !spec.startsWith('npm:')) return undefined;
+  const rest = spec.slice('npm:'.length);
+  const at = rest.lastIndexOf('@');
+  if (at > 0) {
+    return { name: rest.slice(0, at), range: rest.slice(at + 1) || '*' };
+  }
+  return rest ? { name: rest, range: '*' } : undefined;
+}
+
 /**
  * Extract the package name from a lockfile `packages` key.
  * Examples:
@@ -159,6 +184,25 @@ export function parseNpmLockfile(
     const node = nodes.get(nodeId);
     if (!node || !entry || entry.link) continue;
 
+    /**
+     * Recover alias metadata for package entries that omit the real package
+     * name. npm normally writes `"name": "<real>"` on aliased entries, but
+     * older/hand-written lockfiles may only record the alias directory. The
+     * declaring dependency's `npm:<real>@<range>` spec still tells us what the
+     * alias points at, so label the node exactly like a root-level alias.
+     */
+    const recordAliasMetadata = (targetId: string, requestedName: string, realName: string) => {
+      const target = nodes.get(targetId);
+      if (!target || target.alias !== undefined || realName === requestedName) return;
+      if (!target.id.includes('node_modules/')) return;
+      // Only fill in missing metadata; never rewrite a name the lockfile states.
+      if (target.name !== requestedName) return;
+      target.name = realName;
+      target.alias = requestedName;
+      indexByName(realName, targetId);
+      indexByName(requestedName, targetId);
+    };
+
     const seenDeps = new Set<string>();
     const addEdges = (deps: Record<string, string> | undefined, kind: DependencyKind) => {
       if (!deps) return;
@@ -167,6 +211,10 @@ export function parseNpmLockfile(
         const targetId = resolveNpmDependency(nodeId, depName, nodes, linkMap);
         if (targetId) {
           seenDeps.add(depName);
+          const aliasSpec = parseNpmAliasSpec(versionRange);
+          if (aliasSpec) {
+            recordAliasMetadata(targetId, depName, aliasSpec.name);
+          }
           const edge: DependencyEdge = {
             name: depName,
             targetId,
