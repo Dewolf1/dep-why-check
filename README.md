@@ -74,6 +74,7 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 | `--offline` | Skip npm registry and OSV vulnerability lookups |
 | `--no-color` | Disable ANSI colors in terminal output (also respects `NO_COLOR`) |
 | `--verbose` | Show full `Checked / Not checked` breakdown, affected dependency names, and scanned directories |
+| `--all-paths` | Show every simple dependency chain to the package, not just the shortest (up to 100 per copy; also in `--json` output as `allChains`) |
 | `--cwd <dir>` | Project directory to inspect (defaults to current working directory) |
 | `-h, --help` | Show help message |
 | `-v, --version` | Show version number |
@@ -99,7 +100,6 @@ console.log(report.verdict.safeToRemove, report.verdict.headline);
 
 - `pnpm-lock.yaml` and `yarn.lock` (v1 & Berry) support
 - `package-lock.json` v1 support
-- `--all-paths` flag to display every dependency chain, not just the shortest
 - `.vue` and `.svelte` single-file component `<script>` scanning
 - Exclusive transitive size calculation
 

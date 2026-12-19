@@ -11,6 +11,8 @@ export interface InspectOptions {
   cwd?: string;
   offline?: boolean;
   fetchFn?: FetchLike;
+  /** Enumerate every simple root-to-package chain (see analyzeGraph). */
+  allPaths?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export async function inspectPackage(
 ): Promise<PackageReport> {
   const cwd = options.cwd ?? process.cwd();
   const graph = await loadLockfile(cwd);
-  const graphAnalysis = analyzeGraph(graph, packageName);
+  const graphAnalysis = analyzeGraph(graph, packageName, { allPaths: options.allPaths });
 
   if (!graphAnalysis.found) {
     const emptyUsage = {

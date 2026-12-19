@@ -172,4 +172,84 @@ describe('lockfile + graph analyzer (real fixtures)', () => {
     expect(analysis.blastRadius.affectedRootDeps).toEqual(['express-session']);
     expect(analysis.blastRadius.peerAffectedRootDeps).toEqual(['connect-redis']);
   });
+
+  it('enumerates every simple chain with allPaths, and none by default', () => {
+    const graph = parseNpmLockfile({
+      name: 'tie-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'tie-app', version: '1.0.0', dependencies: { 'beta-parent': '1.0.0', 'alpha-parent': '1.0.0' } },
+        'node_modules/alpha-parent': { version: '1.0.0', dependencies: { 'tie-pkg': '1.0.0' } },
+        'node_modules/beta-parent': { version: '1.0.0', dependencies: { 'tie-pkg': '1.0.0' } },
+        'node_modules/tie-pkg': { version: '1.0.0' },
+      },
+    });
+
+    expect(analyzeGraph(graph, 'tie-pkg').instances[0].allChains).toBeUndefined();
+
+    const analysis = analyzeGraph(graph, 'tie-pkg', { allPaths: true });
+    expect(analysis.instances[0].allChains?.map((c) => c.steps.map((s) => s.name))).toEqual([
+      ['tie-app', 'alpha-parent', 'tie-pkg'],
+      ['tie-app', 'beta-parent', 'tie-pkg'],
+    ]);
+    expect(analysis.instances[0].allChains?.every((c) => c.rootKind === 'prod')).toBe(true);
+  });
+
+  it('allPaths stays cycle-safe and falls back when no route to root exists', () => {
+    const cyclic = parseNpmLockfile({
+      name: 'cycle-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'cycle-app', version: '1.0.0', dependencies: { 'cycle-a': '1.0.0' } },
+        'node_modules/cycle-a': { version: '1.0.0', dependencies: { 'cycle-b': '1.0.0' } },
+        'node_modules/cycle-b': { version: '1.0.0', dependencies: { 'cycle-a': '1.0.0' } },
+      },
+    });
+    const cyclicAnalysis = analyzeGraph(cyclic, 'cycle-b', { allPaths: true });
+    expect(cyclicAnalysis.instances[0].allChains?.map((c) => c.steps.map((s) => s.name))).toEqual([
+      ['cycle-app', 'cycle-a', 'cycle-b'],
+    ]);
+
+    const orphaned = parseNpmLockfile({
+      name: 'orphan-app',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'orphan-app', version: '1.0.0', dependencies: {} },
+        'node_modules/orphan-pkg': { version: '1.0.0' },
+      },
+    });
+    const orphanAnalysis = analyzeGraph(orphaned, 'orphan-pkg', { allPaths: true });
+    expect(orphanAnalysis.instances[0].allChains).toEqual([orphanAnalysis.instances[0].shortestChain]);
+  });
+
+  it('caps enumerated chains at 100 per instance', () => {
+    // 10 layers of 2 fully-connected nodes between root and tie-pkg give
+    // 2^10 = 1024 simple paths; enumeration must stop at the cap.
+    const packages: Record<
+      string,
+      { name?: string; version: string; dependencies?: Record<string, string> }
+    > = {};
+    const layerNames = (layer: number) => [`a${layer}`, `b${layer}`];
+    packages[''] = {
+      name: 'cap-app',
+      version: '1.0.0',
+      dependencies: Object.fromEntries(layerNames(0).map((n) => [n, '1.0.0'])),
+    };
+    for (let layer = 0; layer < 10; layer++) {
+      const next = layer < 9 ? layerNames(layer + 1) : ['tie-pkg'];
+      for (const name of layerNames(layer)) {
+        packages[`node_modules/${name}`] = {
+          version: '1.0.0',
+          dependencies: Object.fromEntries(next.map((n) => [n, '1.0.0'])),
+        };
+      }
+    }
+    packages['node_modules/tie-pkg'] = { version: '1.0.0' };
+    const graph = parseNpmLockfile({ name: 'cap-app', version: '1.0.0', lockfileVersion: 3, packages });
+    const analysis = analyzeGraph(graph, 'tie-pkg', { allPaths: true });
+    expect(analysis.instances[0].allChains).toHaveLength(100);
+  });
 });

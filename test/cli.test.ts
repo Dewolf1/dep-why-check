@@ -35,6 +35,7 @@ describe('CLI', () => {
         --offline      Skip npm registry and OSV vulnerability lookups
         --no-color     Disable ANSI colors in terminal output
         --verbose      Show full Checked / Not checked breakdown
+        --all-paths    Show every dependency chain to the package, not just the shortest (up to 100 per copy)
         --cwd <dir>    Project directory to inspect (default: current directory)
         -h, --help     Show this help message
         -v, --version  Show version number
@@ -168,6 +169,53 @@ describe('CLI', () => {
     const rendered = formatTerminal(report, { color: false });
     expect(rendered).toContain('1 of 2 copies ships to production.');
     expect(rendered).toContain('Affects 2 direct dependencies.');
+  });
+
+  it('renders every chain with allPaths and exposes them in JSON via --all-paths', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'depcheck-why-all-paths-'));
+    tempDirs.push(tmpDir);
+    await writeFile(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({
+        name: 'multi-path-app',
+        version: '1.0.0',
+        dependencies: { 'alpha-parent': '1.0.0', 'beta-parent': '1.0.0' },
+      }),
+    );
+    await writeFile(
+      path.join(tmpDir, 'package-lock.json'),
+      JSON.stringify({
+        name: 'multi-path-app',
+        version: '1.0.0',
+        lockfileVersion: 3,
+        packages: {
+          '': {
+            name: 'multi-path-app',
+            version: '1.0.0',
+            dependencies: { 'alpha-parent': '1.0.0', 'beta-parent': '1.0.0' },
+          },
+          'node_modules/alpha-parent': { version: '1.0.0', dependencies: { shared: '1.0.0' } },
+          'node_modules/beta-parent': { version: '1.0.0', dependencies: { shared: '1.0.0' } },
+          'node_modules/shared': { version: '1.0.0' },
+        },
+      }),
+    );
+
+    const report = await inspectPackage('shared', { cwd: tmpDir, offline: true, allPaths: true });
+    expect(report.graph.instances[0].allChains).toHaveLength(2);
+    const rendered = formatTerminal(report, { color: false });
+    expect(rendered).toContain('multi-path-app@1.0.0 -> alpha-parent@1.0.0 -> shared@1.0.0 [prod]');
+    expect(rendered).toContain('multi-path-app@1.0.0 -> beta-parent@1.0.0 -> shared@1.0.0 [prod]');
+
+    const defaultReport = await inspectPackage('shared', { cwd: tmpDir, offline: true });
+    expect(defaultReport.graph.instances[0].allChains).toBeUndefined();
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = await runCli(['shared', '--cwd', tmpDir, '--offline', '--json', '--all-paths']);
+    expect(code).toBe(0);
+    const parsed = JSON.parse(logSpy.mock.calls[0][0] as string);
+    expect(parsed.graph.instances[0].allChains).toHaveLength(2);
+    logSpy.mockRestore();
   });
 
   it('shows publish dates per installed version when multiple versions exist', async () => {

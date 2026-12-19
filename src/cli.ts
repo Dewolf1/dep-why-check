@@ -18,6 +18,7 @@ Options:
   --offline      Skip npm registry and OSV vulnerability lookups
   --no-color     Disable ANSI colors in terminal output
   --verbose      Show full Checked / Not checked breakdown
+  --all-paths    Show every dependency chain to the package, not just the shortest (up to 100 per copy)
   --cwd <dir>    Project directory to inspect (default: current directory)
   -h, --help     Show this help message
   -v, --version  Show version number
@@ -49,6 +50,7 @@ export async function runCli(argv: string[]): Promise<number> {
         offline: { type: 'boolean', default: false },
         'no-color': { type: 'boolean', default: false },
         verbose: { type: 'boolean', default: false },
+        'all-paths': { type: 'boolean', default: false },
         cwd: { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
         version: { type: 'boolean', short: 'v', default: false },
@@ -84,6 +86,7 @@ export async function runCli(argv: string[]): Promise<number> {
     const report = await inspectPackage(packageName, {
       cwd: values.cwd,
       offline: values.offline,
+      allPaths: values['all-paths'],
     });
 
     if (values.json) {

@@ -104,6 +104,64 @@ function findShortestChain(graph: LockfileGraph, targetId: string): DependencyCh
   return { steps, rootKind };
 }
 
+/** Upper bound on chains enumerated per instance by findAllChains. */
+export const MAX_ALL_CHAINS = 100;
+
+/**
+ * Find every simple path from root ("") to `targetId` with a cycle-safe DFS
+ * (a node already on the current path is never revisited). Edges are walked
+ * in the same deterministic order as the BFS above. Enumeration stops after
+ * MAX_ALL_CHAINS chains so dense graphs cannot blow up the output.
+ */
+function findAllChains(graph: LockfileGraph, targetId: string): DependencyChain[] {
+  const rootNode = graph.nodes.get('');
+  if (!rootNode || !graph.nodes.has(targetId)) return [];
+
+  const chains: DependencyChain[] = [];
+  const visited = new Set<string>(['']);
+  const steps: ChainStep[] = [
+    { nodeId: rootNode.id, name: rootNode.name, alias: rootNode.alias, version: rootNode.version },
+  ];
+
+  const walk = (currentId: string): void => {
+    if (chains.length >= MAX_ALL_CHAINS) return;
+    if (currentId === targetId) {
+      chains.push({ steps: [...steps], rootKind: steps[1]?.kind ?? 'prod' });
+      return;
+    }
+    const currentNode = graph.nodes.get(currentId);
+    if (!currentNode) return;
+    const sortedEdges = [...currentNode.edges].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.targetId.localeCompare(b.targetId),
+    );
+    for (const edge of sortedEdges) {
+      if (chains.length >= MAX_ALL_CHAINS) return;
+      if (visited.has(edge.targetId)) continue;
+      const targetNode = graph.nodes.get(edge.targetId);
+      if (!targetNode) continue;
+      visited.add(edge.targetId);
+      steps.push({
+        nodeId: targetNode.id,
+        name: targetNode.name,
+        alias: targetNode.alias,
+        version: targetNode.version,
+        kind: edge.kind,
+      });
+      walk(edge.targetId);
+      steps.pop();
+      visited.delete(edge.targetId);
+    }
+  };
+
+  walk('');
+  return chains;
+}
+
+export interface AnalyzeGraphOptions {
+  /** Enumerate every simple root-to-instance chain into `allChains`. */
+  allPaths?: boolean;
+}
+
 /**
  * Compute blast radius isolated to a single installed instance (`nodeId`).
  */
@@ -161,7 +219,11 @@ function computeInstanceBlastRadius(
  * Analyze why `packageName` is in `graph`: its installed instances, shortest chains
  * back to the root app, direct dependents, and per-instance + aggregated blast radius.
  */
-export function analyzeGraph(graph: LockfileGraph, packageName: string): GraphAnalysis {
+export function analyzeGraph(
+  graph: LockfileGraph,
+  packageName: string,
+  options: AnalyzeGraphOptions = {},
+): GraphAnalysis {
   const instanceIds = graph.byName.get(packageName) ?? [];
   const reverse = buildReverseIndex(graph);
   const rootNode = graph.nodes.get('');
@@ -193,6 +255,11 @@ export function analyzeGraph(graph: LockfileGraph, packageName: string): GraphAn
     }
 
     const shortestChain = findShortestChain(graph, nodeId);
+    let allChains: DependencyChain[] | undefined;
+    if (options.allPaths) {
+      const found = findAllChains(graph, nodeId);
+      allChains = found.length > 0 ? found : [shortestChain];
+    }
 
     const revEdges = reverse.get(nodeId) ?? [];
     const dependents: DependentInfo[] = [];
@@ -225,6 +292,7 @@ export function analyzeGraph(graph: LockfileGraph, packageName: string): GraphAn
       directKind,
       optional: node.optional,
       shortestChain,
+      allChains,
       dependents,
       blastRadius: instanceBlast,
     });

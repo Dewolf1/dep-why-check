@@ -138,7 +138,11 @@ export function formatTerminal(
       report.graph.instances.length > 1
         ? `${c.dim(`(${inst.nodeId}${sizeText ? ` · ${sizeText}` : ''})`)} `
         : '';
-    lines.push(`  ${prefix}${formatChain(inst.shortestChain, c)}`);
+    const chainsToShow =
+      inst.allChains && inst.allChains.length > 0 ? inst.allChains : [inst.shortestChain];
+    for (const chain of chainsToShow) {
+      lines.push(`  ${prefix}${formatChain(chain, c)}`);
+    }
     const isAliasedRoot = Boolean(inst.alias && inst.alias !== report.packageName);
     if (inst.dependents.length > 0 || isAliasedRoot) {
       const uniqueDeps = new Map<string, boolean>();

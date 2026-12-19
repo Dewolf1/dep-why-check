@@ -78,6 +78,12 @@ export interface InstalledInstance {
   directKind?: DependencyKind;
   optional?: boolean;
   shortestChain: DependencyChain;
+  /**
+   * Every simple (cycle-safe) root-to-instance chain, in deterministic
+   * order. Only populated when all-paths analysis is requested; the first
+   * chain is not necessarily the shortest.
+   */
+  allChains?: DependencyChain[];
   /** Packages that directly depend on this specific installed instance */
   dependents: DependentInfo[];
   /** Per-instance blast radius (isolated to this nodeId) */
