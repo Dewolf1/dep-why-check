@@ -71,6 +71,15 @@ const ALTERNATIVES: Record<string, Omit<AlternativeSuggestion, 'packageName'>> =
     alternative: 'n % 2 !== 0',
     note: 'Trivial native arithmetic expression.',
   },
+  'node-sass': {
+    alternative: 'sass',
+    note: 'node-sass is deprecated; sass (Dart Sass) is the maintained implementation.',
+  },
+  request: {
+    alternative: 'Native fetch()',
+    note: 'request is deprecated; use built-in fetch() on Node 20+ for simple requests.',
+    minNodeVersion: '20',
+  },
   querystring: {
     alternative: 'URLSearchParams',
     note: 'Built into Node and browsers; legacy querystring is deprecated.',
