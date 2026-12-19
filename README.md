@@ -10,7 +10,7 @@ When a security scanner, bundle audit, or `node_modules` check flags a package y
 
 - **Where did it come from?** Shortest dependency chain(s) back to your root app, including duplicate hoisted/nested versions, `npm:` aliases, and `peerDependencies`.
 - **How much space does it take?** On-disk `node_modules` size per instance and total.
-- **Do you actually use it?** Scans source files (`.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`), `package.json` scripts & config keys, `*.config.*`, `.babelrc*`, `.eslintrc*`, `.github/workflows/*`, `.husky/*`, `.storybook`/`.vitepress`, and `Dockerfile`.
+- **Do you actually use it?** Scans source files (`.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`) and the `<script>` blocks of `.vue`/`.svelte` single-file components, `package.json` scripts & config keys, `*.config.*`, `.babelrc*`, `.eslintrc*`, `.github/workflows/*`, `.husky/*`, `.storybook`/`.vitepress`, and `Dockerfile`.
 - **Is it maintained or vulnerable?** Optional npm registry publish dates & deprecation status plus [OSV](https://osv.dev/) vulnerability checks with fixed-version upgrade targets.
 - **What happens if I remove it?** Plain-English verdict (`LIKELY SAFE`, `DO NOT REMOVE`, `CAUTION`, or `UNKNOWN`) and blast radius across your direct dependencies.
 - **Is there a lighter/native alternative?** Suggests built-in Node/Web APIs (e.g. `fetch()`, `crypto.randomUUID()`, `fs.rm()`, `fs.glob` on Node 22+) or smaller replacements when known.
@@ -100,7 +100,6 @@ console.log(report.verdict.safeToRemove, report.verdict.headline);
 
 - `pnpm-lock.yaml` and `yarn.lock` (v1 & Berry) support
 - `package-lock.json` v1 support
-- `.vue` and `.svelte` single-file component `<script>` scanning
 - Exclusive transitive size calculation
 
 ---

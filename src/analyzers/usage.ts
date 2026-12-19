@@ -13,6 +13,10 @@ const SOURCE_EXTENSIONS = new Set([
   '.cts',
 ]);
 
+// Single-file components: only their <script> blocks are source code, so
+// markup text that merely looks like an import must not count as usage.
+const SFC_EXTENSIONS = new Set(['.vue', '.svelte']);
+
 const SKIP_DIRS = new Set([
   'node_modules',
   '.git',
@@ -88,7 +92,7 @@ async function collectFiles(
       const fullPath = path.resolve(currentDir, entry.name);
       const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
       const ext = path.extname(entry.name);
-      const isSrc = SOURCE_EXTENSIONS.has(ext);
+      const isSrc = SOURCE_EXTENSIONS.has(ext) || SFC_EXTENSIONS.has(ext);
       const isCfg = isConfigFile(rel);
 
       if (isSrc) {
@@ -106,6 +110,19 @@ async function collectFiles(
     const relDir = path.relative(rootDir, currentDir).replace(/\\/g, '/') || '.';
     scannedDirs.add(relDir);
   }
+}
+
+// Blank out everything outside <script> blocks (keeping newlines, so line
+// numbers still match the original file) for .vue/.svelte scanning.
+function blankOutsideScriptBlocks(content: string): string {
+  const chars: string[] = content.split('').map((c) => (c === '\n' || c === '\r' ? c : ' '));
+  for (const match of content.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+    const start = (match.index ?? 0) + match[0].indexOf('>') + 1;
+    for (let i = start; i < start + match[1].length; i++) {
+      chars[i] = content[i];
+    }
+  }
+  return chars.join('');
 }
 
 function scanSourceContent(
@@ -282,7 +299,10 @@ export async function analyzeUsage(cwd: string, packageName: string): Promise<Us
 
   for (const file of sourceFiles) {
     try {
-      const content = await readFile(file, 'utf8');
+      const rawContent = await readFile(file, 'utf8');
+      const content = SFC_EXTENSIONS.has(path.extname(file).toLowerCase())
+        ? blankOutsideScriptBlocks(rawContent)
+        : rawContent;
       const rel = path.relative(cwd, file).replace(/\\/g, '/');
       const fileHits = scanSourceContent(rel, content, packageName);
       hits.push(...fileHits);

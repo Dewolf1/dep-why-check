@@ -109,6 +109,47 @@ describe('usage analyzer', () => {
     expect(eslintUsage.scannedDirs).toEqual(['src']);
   });
 
+  it('scans <script> blocks in .vue and .svelte files, not their markup', async () => {
+    const dir = await makeTempProject();
+    await mkdir(path.resolve(dir, 'src'), { recursive: true });
+    await writeFile(
+      path.resolve(dir, 'src', 'App.vue'),
+      [
+        '<template>',
+        "  <p>import('lodash') mentioned in markup is not code</p>",
+        '</template>',
+        '<script setup lang="ts">',
+        "import _ from 'lodash';",
+        "const lazy = () => import('lodash');",
+        "const local = require('lodash');",
+        '</script>',
+      ].join('\n'),
+    );
+    await writeFile(
+      path.resolve(dir, 'src', 'Widget.svelte'),
+      [
+        '<script>',
+        "  import debounce from 'lodash/debounce';",
+        '</script>',
+        "<p>import('lodash') in markup is not code either</p>",
+      ].join('\n'),
+    );
+    await writeFile(
+      path.resolve(dir, 'src', 'Plain.svelte'),
+      ["<p>import('lodash') with no script block at all</p>"].join('\n'),
+    );
+
+    const usage = await analyzeUsage(dir, 'lodash');
+    expect(usage.isUsedInSource).toBe(true);
+    expect(usage.hits.map((h) => ({ file: h.file, line: h.line, kind: h.kind }))).toEqual([
+      { file: 'src/App.vue', line: 5, kind: 'import' },
+      { file: 'src/App.vue', line: 6, kind: 'dynamic-import' },
+      { file: 'src/App.vue', line: 7, kind: 'require' },
+      { file: 'src/Widget.svelte', line: 2, kind: 'import' },
+    ]);
+    expect(usage.scannedDirs).toContain('src');
+  });
+
   it('detects package references in config files and workflows', async () => {
     const dir = await makeTempProject();
     await mkdir(path.resolve(dir, '.github', 'workflows'), { recursive: true });
