@@ -123,6 +123,7 @@ snapshots:
     expect(graph.rootName).toBe('pnpm-app');
 
     const debugAnalysis = analyzeGraph(graph, 'debug');
+    expect(debugAnalysis.lockfileType).toBe('pnpm');
     expect(debugAnalysis.found).toBe(true);
     expect(debugAnalysis.instances[0].shortestChain.steps.map((s) => s.name)).toEqual([
       'pnpm-app',

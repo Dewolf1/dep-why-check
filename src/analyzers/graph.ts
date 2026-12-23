@@ -303,6 +303,7 @@ export function analyzeGraph(
     .sort();
 
   return {
+    lockfileType: graph.lockfileType,
     packageName,
     rootName: graph.rootName,
     found: instances.length > 0,

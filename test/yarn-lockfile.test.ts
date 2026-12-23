@@ -100,6 +100,7 @@ vitest@^3.0.0:
       expect(graph.rootName).toBe('yarn-v1-app');
 
       const debug = analyzeGraph(graph, 'debug');
+      expect(debug.lockfileType).toBe('yarn');
       expect(debug.found).toBe(true);
       expect(debug.instances[0].shortestChain.steps.map((s) => s.name)).toEqual([
         'yarn-v1-app',

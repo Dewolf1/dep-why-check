@@ -20,6 +20,7 @@ const unusedUsage: UsageAnalysis = {
 
 function makeGraph(overrides: Partial<GraphAnalysis> = {}): GraphAnalysis {
   return {
+    lockfileType: 'npm',
     packageName: 'example-pkg',
     rootName: 'app',
     found: true,
@@ -57,6 +58,39 @@ function makeGraph(overrides: Partial<GraphAnalysis> = {}): GraphAnalysis {
 }
 
 describe('verdict engine (plain-english)', () => {
+  it.each([
+    ['npm', 'package-lock.json'],
+    ['pnpm', 'pnpm-lock.yaml'],
+    ['yarn', 'yarn.lock'],
+  ] as const)(
+    'names the %s lockfile in the checked and not-found details',
+    (lockfileType, fileName) => {
+      const foundGraph = Object.assign(makeGraph(), { lockfileType });
+      const foundVerdict = buildVerdict(foundGraph, unusedUsage, cleanRegistry, noVulns);
+      expect(foundVerdict.checked.filter((item) => item.includes('dependency tree'))).toEqual([
+        `${fileName} dependency tree`,
+      ]);
+
+      const missingGraph = Object.assign(
+        makeGraph({ found: false, instances: [] }),
+        { lockfileType },
+      );
+      const missingVerdict = buildVerdict(missingGraph, unusedUsage, cleanRegistry, noVulns);
+      expect(missingVerdict.explanation).toEqual([
+        `No installed instances of example-pkg were found in ${fileName}.`,
+      ]);
+      expect(missingVerdict.checked).toEqual([`${fileName} dependency tree`]);
+    },
+  );
+
+  it('keeps npm wording for graph analyses created without a lockfile type', () => {
+    const graph = makeGraph();
+    delete graph.lockfileType;
+
+    const verdict = buildVerdict(graph, unusedUsage, cleanRegistry, noVulns);
+    expect(verdict.checked).toContain('package-lock.json dependency tree');
+  });
+
   it('marks unused direct dependency with no dependents as likely safe to remove', () => {
     const verdict = buildVerdict(makeGraph(), unusedUsage, cleanRegistry, noVulns);
     expect(verdict.safeToRemove).toBe('yes');
