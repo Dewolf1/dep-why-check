@@ -25,7 +25,7 @@ export interface LockfileNode {
 }
 
 export interface LockfileGraph {
-  lockfileType: 'npm' | 'pnpm';
+  lockfileType: 'npm' | 'pnpm' | 'yarn';
   lockfileVersion: number;
   rootName: string;
   rootVersion: string;

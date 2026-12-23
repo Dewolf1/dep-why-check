@@ -220,7 +220,7 @@ packages:
   it('throws clear errors for missing or unsupported pnpm lockfiles', async () => {
     const emptyDir = await mkdtemp(path.join(os.tmpdir(), 'depwhy-empty-'));
     try {
-      await expect(loadLockfile(emptyDir)).rejects.toThrow(/package-lock\.json or pnpm-lock\.yaml/);
+      await expect(loadLockfile(emptyDir)).rejects.toThrow(/package-lock\.json, pnpm-lock\.yaml, or yarn\.lock/);
       await expect(loadPnpmLockfile(emptyDir)).rejects.toThrow(/No pnpm-lock\.yaml/);
       expect(() => parsePnpmLockfile({ lockfileVersion: 4 })).toThrow(/Unsupported pnpm-lock\.yaml/);
       expect(() => parsePnpmLockfile(null)).toThrow(/Invalid pnpm-lock\.yaml/);
