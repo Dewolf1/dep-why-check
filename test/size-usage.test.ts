@@ -39,7 +39,7 @@ describe('size analyzer', () => {
         isDirect: false,
         shortestChain: { steps: [], rootKind: 'prod' },
         dependents: [],
-        blastRadius: { directDependents: [], affectedRootDeps: [], requiredByPeer: [] },
+        blastRadius: { directDependents: [], affectedRootDeps: [], peerAffectedRootDeps: [], requiredByPeer: [] },
       },
     ];
 
@@ -59,7 +59,7 @@ describe('size analyzer', () => {
         isDirect: true,
         shortestChain: { steps: [], rootKind: 'prod' },
         dependents: [],
-        blastRadius: { directDependents: [], affectedRootDeps: [], requiredByPeer: [] },
+        blastRadius: { directDependents: [], affectedRootDeps: [], peerAffectedRootDeps: [], requiredByPeer: [] },
       },
     ];
 

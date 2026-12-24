@@ -42,6 +42,7 @@ function makeGraph(overrides: Partial<GraphAnalysis> = {}): GraphAnalysis {
         blastRadius: {
           directDependents: [],
           affectedRootDeps: [],
+          peerAffectedRootDeps: [],
           requiredByPeer: [],
         },
       },
@@ -51,6 +52,7 @@ function makeGraph(overrides: Partial<GraphAnalysis> = {}): GraphAnalysis {
       directKinds: ['prod'],
       directDependents: [],
       affectedRootDeps: [],
+      peerAffectedRootDeps: [],
       requiredByPeer: [],
     },
     ...overrides,
@@ -104,8 +106,10 @@ describe('verdict engine (plain-english)', () => {
     const usage: UsageAnalysis = {
       isUsedInSource: true,
       isUsedInScripts: false,
+      isUsedInConfig: false,
       hits: [{ file: 'src/index.ts', line: 3, kind: 'import', specifier: 'example-pkg' }],
       scannedFiles: 10,
+      scannedDirs: ['src'],
     };
     const verdict = buildVerdict(makeGraph(), usage, cleanRegistry, noVulns);
     expect(verdict.safeToRemove).toBe('no');
@@ -119,8 +123,10 @@ describe('verdict engine (plain-english)', () => {
     const usage: UsageAnalysis = {
       isUsedInSource: false,
       isUsedInScripts: true,
+      isUsedInConfig: false,
       hits: [{ file: 'package.json', line: 1, kind: 'script', specifier: 'scripts.lint' }],
       scannedFiles: 10,
+      scannedDirs: ['src'],
     };
     const verdict = buildVerdict(makeGraph(), usage, cleanRegistry, noVulns);
     expect(verdict.safeToRemove).toBe('no');
@@ -135,6 +141,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: ['prod'],
         directDependents: ['react-widget'],
         affectedRootDeps: ['react-widget'],
+        peerAffectedRootDeps: [],
         requiredByPeer: ['react-widget'],
       },
     });
@@ -166,6 +173,7 @@ describe('verdict engine (plain-english)', () => {
           blastRadius: {
             directDependents: ['express'],
             affectedRootDeps: ['express'],
+            peerAffectedRootDeps: [],
             requiredByPeer: [],
           },
         },
@@ -175,6 +183,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: [],
         directDependents: ['express'],
         affectedRootDeps: ['express'],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
@@ -192,14 +201,17 @@ describe('verdict engine (plain-english)', () => {
         directKinds: [],
         directDependents: ['express'],
         affectedRootDeps: ['express'],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
     const usage: UsageAnalysis = {
       isUsedInSource: true,
       isUsedInScripts: false,
+      isUsedInConfig: false,
       hits: [{ file: 'src/log.ts', line: 1, kind: 'import', specifier: 'debug' }],
       scannedFiles: 5,
+      scannedDirs: ['src'],
     };
     const verdict = buildVerdict(graph, usage, cleanRegistry, noVulns);
     expect(verdict.safeToRemove).toBe('no');
@@ -210,8 +222,10 @@ describe('verdict engine (plain-english)', () => {
     const zeroScanned: UsageAnalysis = {
       isUsedInSource: false,
       isUsedInScripts: false,
+      isUsedInConfig: false,
       hits: [],
       scannedFiles: 0,
+      scannedDirs: ['src'],
     };
     const verdict = buildVerdict(makeGraph(), zeroScanned, cleanRegistry, noVulns);
     expect(verdict.safeToRemove).toBe('unknown');
@@ -237,7 +251,7 @@ describe('verdict engine (plain-english)', () => {
             rootKind: 'optional',
           },
           dependents: [],
-          blastRadius: { directDependents: [], affectedRootDeps: [], requiredByPeer: [] },
+          blastRadius: { directDependents: [], affectedRootDeps: [], peerAffectedRootDeps: [], requiredByPeer: [] },
         },
       ],
       blastRadius: {
@@ -245,6 +259,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: ['optional'],
         directDependents: [],
         affectedRootDeps: [],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
@@ -271,7 +286,7 @@ describe('verdict engine (plain-english)', () => {
             rootKind: 'dev',
           },
           dependents: [],
-          blastRadius: { directDependents: [], affectedRootDeps: [], requiredByPeer: [] },
+          blastRadius: { directDependents: [], affectedRootDeps: [], peerAffectedRootDeps: [], requiredByPeer: [] },
         },
       ],
       blastRadius: {
@@ -279,6 +294,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: ['dev'],
         directDependents: [],
         affectedRootDeps: [],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
@@ -300,7 +316,7 @@ describe('verdict engine (plain-english)', () => {
           dependents: [
             { nodeId: 'node_modules/debug', name: 'debug', version: '2.6.9', kind: 'prod', requiredByPeer: false },
           ],
-          blastRadius: { directDependents: ['debug'], affectedRootDeps: ['express'], requiredByPeer: [] },
+          blastRadius: { directDependents: ['debug'], affectedRootDeps: ['express'], peerAffectedRootDeps: [], requiredByPeer: [] },
         },
         {
           nodeId: 'node_modules/my-ms',
@@ -310,7 +326,7 @@ describe('verdict engine (plain-english)', () => {
           isDirect: false,
           shortestChain: { steps: [], rootKind: 'prod' },
           dependents: [],
-          blastRadius: { directDependents: [], affectedRootDeps: [], requiredByPeer: [] },
+          blastRadius: { directDependents: [], affectedRootDeps: [], peerAffectedRootDeps: [], requiredByPeer: [] },
         },
       ],
       blastRadius: {
@@ -318,6 +334,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: [],
         directDependents: ['debug'],
         affectedRootDeps: ['express'],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
@@ -350,6 +367,7 @@ describe('verdict engine (plain-english)', () => {
         directKinds: [],
         directDependents: ['a', 'b', 'c', 'd', 'e'],
         affectedRootDeps: ['root-a', 'root-b'],
+        peerAffectedRootDeps: [],
         requiredByPeer: [],
       },
     });
