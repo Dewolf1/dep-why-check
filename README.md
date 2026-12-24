@@ -15,6 +15,8 @@ When a security scanner, bundle audit, or `node_modules` check flags a package y
 - **What happens if I remove it?** Plain-English verdict (`LIKELY SAFE`, `DO NOT REMOVE`, `CAUTION`, or `UNKNOWN`) and blast radius across your direct dependencies.
 - **Is there a lighter/native alternative?** Suggests built-in Node/Web APIs (e.g. `fetch()`, `crypto.randomUUID()`, `fs.rm()`, `fs.glob` on Node 22+) or smaller replacements when known.
 
+Supported lockfiles: `package-lock.json` (v2/v3), `pnpm-lock.yaml` (v5/v6/v9), and `yarn.lock` (v1 & Berry).
+
 ---
 
 ## Quick Start
@@ -98,7 +100,6 @@ console.log(report.verdict.safeToRemove, report.verdict.headline);
 
 ## Roadmap
 
-- `pnpm-lock.yaml` and `yarn.lock` (v1 & Berry) support
 - `package-lock.json` v1 support
 - Exclusive transitive size calculation
 
