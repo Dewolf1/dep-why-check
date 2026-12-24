@@ -209,25 +209,62 @@ function scanConfigContent(
   return hits;
 }
 
-async function getPackageBinNames(cwd: string, packageName: string): Promise<string[]> {
-  const segments = ['node_modules', ...packageName.split('/')];
-  const pkgJsonPath = path.resolve(cwd, ...segments, 'package.json');
-  try {
-    const raw = JSON.parse(await readFile(pkgJsonPath, 'utf8')) as {
-      bin?: string | Record<string, string>;
-    };
-    if (typeof raw.bin === 'string') {
-      const fallback = packageName.includes('/') ? packageName.split('/').pop()! : packageName;
-      return [fallback];
+/**
+ * Every folder that may hold `packageName`: hoisted to the root, where the lockfile put it (npm), and
+ * in pnpm's virtual store, whose folders are named `<name with + for />@<version>` plus any peers.
+ */
+async function findPackageDirs(
+  cwd: string,
+  packageName: string,
+  nodeIds: string[],
+): Promise<string[]> {
+  const inModules = ['node_modules', ...packageName.split('/')];
+  const dirs = [path.resolve(cwd, ...inModules)];
+
+  for (const nodeId of nodeIds) {
+    if (nodeId.includes('node_modules/')) {
+      dirs.push(path.resolve(cwd, ...nodeId.split('/').filter(Boolean)));
     }
-    if (raw.bin && typeof raw.bin === 'object') {
-      return Object.keys(raw.bin);
+  }
+
+  const store = path.resolve(cwd, 'node_modules', '.pnpm');
+  try {
+    const prefix = `${packageName.replace('/', '+')}@`;
+    for (const entry of await readdir(store)) {
+      if (entry.startsWith(prefix)) dirs.push(path.resolve(store, entry, ...inModules));
     }
   } catch {
-    // Fall back to package base name
+    // Not a pnpm project
   }
+
+  return [...new Set(dirs)];
+}
+
+async function getPackageBinNames(
+  cwd: string,
+  packageName: string,
+  nodeIds: string[],
+): Promise<string[]> {
   const baseName = packageName.includes('/') ? packageName.split('/').pop()! : packageName;
-  return [baseName];
+  const names = new Set<string>();
+
+  for (const dir of await findPackageDirs(cwd, packageName, nodeIds)) {
+    try {
+      const raw = JSON.parse(await readFile(path.resolve(dir, 'package.json'), 'utf8')) as {
+        bin?: string | Record<string, string>;
+      };
+      if (typeof raw.bin === 'string') {
+        names.add(baseName);
+      } else if (raw.bin && typeof raw.bin === 'object') {
+        for (const name of Object.keys(raw.bin)) names.add(name);
+      }
+    } catch {
+      // Not installed here
+    }
+  }
+
+  // Fall back to the package base name
+  return names.size > 0 ? [...names] : [baseName];
 }
 
 const PKG_CONFIG_KEYS = ['jest', 'babel', 'eslintConfig', 'lint-staged', 'husky'] as const;
@@ -259,11 +296,12 @@ async function scanPackageJson(
   cwd: string,
   parsed: Record<string, unknown>,
   packageName: string,
+  nodeIds: string[],
 ): Promise<UsageHit[]> {
   const hits: UsageHit[] = [];
   const scripts = parsed.scripts as Record<string, unknown> | undefined;
   if (scripts && typeof scripts === 'object') {
-    const binNames = await getPackageBinNames(cwd, packageName);
+    const binNames = await getPackageBinNames(cwd, packageName, nodeIds);
     const candidates = [...new Set([packageName, ...binNames])];
     const pattern = new RegExp(
       `(?:^|[\\s&|;(])(?:npx\\s+)?(${candidates.map(escapeRegExp).join('|')})(?:$|[\\s&|;)])`,
@@ -297,19 +335,27 @@ async function scanPackageJson(
 
 /**
  * Scan project source files, config files, and `package.json` scripts for references to `packageName`.
+ * `nodeIds` are the lockfile IDs of its installed instances, used to find its command names.
  */
-export async function analyzeUsage(cwd: string, packageName: string): Promise<UsageAnalysis> {
-  const results = await analyzeUsageForPackages(cwd, [packageName]);
+export async function analyzeUsage(
+  cwd: string,
+  packageName: string,
+  nodeIds: string[] = [],
+): Promise<UsageAnalysis> {
+  const results = await analyzeUsageForPackages(cwd, new Map([[packageName, nodeIds]]));
   return results.get(packageName)!;
 }
 
-/** Read each project file once and keep each package's source and config matches separate. */
+/**
+ * Read each project file once and keep each package's source and config matches separate.
+ * `packages` maps each package name to the lockfile IDs of its installed instances.
+ */
 export async function analyzeUsageForPackages(
   cwd: string,
-  packageNames: string[],
+  packages: Map<string, string[]>,
 ): Promise<Map<string, UsageAnalysis>> {
   const results = new Map<string, UsageAnalysis>();
-  if (packageNames.length === 0) return results;
+  if (packages.size === 0) return results;
 
   const files: ProjectFile[] = [];
   const scannedDirsSet = new Set<string>();
@@ -317,7 +363,7 @@ export async function analyzeUsageForPackages(
   await collectFiles(cwd, cwd, files, scannedDirsSet, skipDirs);
 
   const matches = new Map<string, { source: UsageHit[]; config: UsageHit[] }>();
-  for (const name of packageNames) {
+  for (const name of packages.keys()) {
     matches.set(name, { source: [], config: [] });
   }
 
@@ -347,7 +393,7 @@ export async function analyzeUsageForPackages(
   const scannedFiles = files.filter((file) => file.isSrc).length;
   const scannedDirs = [...scannedDirsSet].sort();
   for (const [name, { source, config }] of matches) {
-    const pkgHits = await scanPackageJson(cwd, manifest, name);
+    const pkgHits = await scanPackageJson(cwd, manifest, name, packages.get(name) ?? []);
     results.set(name, {
       isUsedInSource: source.length > 0,
       isUsedInScripts: pkgHits.some((hit) => hit.kind === 'script'),

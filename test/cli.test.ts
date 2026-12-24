@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,6 +175,37 @@ describe('CLI', () => {
     expect(lodashReport.size.bytes).toBeGreaterThan(0);
     const lodashRendered = formatTerminal(lodashReport, { color: false });
     expect(lodashRendered).not.toContain('DO NOT REMOVE — DO NOT REMOVE');
+  });
+
+  it('uses the lockfile paths to find the command of a nested package', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'depcheck-why-bin-'));
+    tempDirs.push(tmpDir);
+    await writeFile(
+      path.join(tmpDir, 'package.json'),
+      JSON.stringify({ name: 'app', workspaces: ['web'], scripts: { build: 'tsc -p web' } }),
+    );
+    await writeFile(
+      path.join(tmpDir, 'package-lock.json'),
+      JSON.stringify({
+        name: 'app',
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'app', workspaces: ['web'] },
+          'node_modules/web': { resolved: 'web', link: true },
+          web: { name: 'web', devDependencies: { typescript: '^5.0.0' } },
+          'web/node_modules/typescript': { version: '5.7.2', dev: true, bin: { tsc: 'bin/tsc' } },
+        },
+      }),
+    );
+    const installed = path.join(tmpDir, 'web', 'node_modules', 'typescript');
+    await mkdir(installed, { recursive: true });
+    await writeFile(
+      path.join(installed, 'package.json'),
+      JSON.stringify({ name: 'typescript', version: '5.7.2', bin: { tsc: 'bin/tsc' } }),
+    );
+
+    const report = await inspectPackage('typescript', { cwd: tmpDir, offline: true });
+    expect(report.usage.isUsedInScripts).toBe(true);
   });
 
   it('labels chains by root kind and collapses directory list unless --verbose is passed', async () => {

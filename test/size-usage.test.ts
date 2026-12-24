@@ -109,6 +109,43 @@ describe('usage analyzer', () => {
     expect(eslintUsage.scannedDirs).toEqual(['src']);
   });
 
+  it('finds the command names of packages that are not in the root node_modules', async () => {
+    const dir = await makeTempProject();
+    const install = async (folder: string, manifest: object) => {
+      await mkdir(path.resolve(dir, ...folder.split('/')), { recursive: true });
+      await writeFile(path.resolve(dir, ...folder.split('/'), 'package.json'), JSON.stringify(manifest));
+    };
+    await writeFile(
+      path.resolve(dir, 'package.json'),
+      JSON.stringify({ name: 'app', scripts: { build: 'tsc -p .', e2e: 'biome check', lint: 'eslint .' } }),
+    );
+    // npm workspace, not hoisted: only the lockfile knows the path.
+    await install('packages/web/node_modules/typescript', { name: 'typescript', bin: { tsc: 'bin/tsc' } });
+    // pnpm keeps every package in its virtual store, with peers in the folder name.
+    await install('node_modules/.pnpm/@biomejs+biome@2.6.9/node_modules/@biomejs/biome', {
+      name: '@biomejs/biome',
+      bin: { biome: 'bin/biome' },
+    });
+    await install('node_modules/.pnpm/eslint-cli@1.0.0_eslint@9.0.0/node_modules/eslint-cli', {
+      name: 'eslint-cli',
+      bin: { eslint: 'cli.js' },
+    });
+
+    const scriptsFor = async (name: string, nodeIds: string[]) =>
+      (await analyzeUsage(dir, name, nodeIds)).hits.map((hit) => [hit.kind, hit.specifier]);
+
+    expect(await scriptsFor('typescript', ['packages/web/node_modules/typescript'])).toEqual([
+      ['script', 'scripts.build'],
+    ]);
+    expect(await scriptsFor('@biomejs/biome', ['@biomejs/biome@2.6.9'])).toEqual([['script', 'scripts.e2e']]);
+    expect(await scriptsFor('eslint-cli', ['eslint-cli@1.0.0(eslint@9.0.0)'])).toEqual([
+      ['script', 'scripts.lint'],
+    ]);
+    // A package whose name only starts the same is someone else's.
+    expect(await scriptsFor('eslint', ['eslint@9.0.0'])).toEqual([['script', 'scripts.lint']]);
+    expect(await scriptsFor('typescript', [])).toEqual([]);
+  });
+
   it('scans <script> blocks in .vue and .svelte files, not their markup', async () => {
     const dir = await makeTempProject();
     await mkdir(path.resolve(dir, 'src'), { recursive: true });

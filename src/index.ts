@@ -37,7 +37,11 @@ export async function inspectPackages(
   const analyses = [...new Set(packageNames)].map((name) =>
     analyzeGraph(graph, name, { allPaths: options.allPaths }),
   );
-  const found = analyses.filter((analysis) => analysis.found).map((analysis) => analysis.packageName);
+  const found = new Map(
+    analyses
+      .filter((analysis) => analysis.found)
+      .map((analysis) => [analysis.packageName, analysis.instances.map((i) => i.nodeId)]),
+  );
   const usage = analyzeUsageForPackages(cwd, found);
 
   const reports = new Map<string, PackageReport>();
