@@ -84,6 +84,7 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 | :--- | :--- |
 | `--json` | Output a `PackageReport` object for one package or an array of reports for multiple packages |
 | `--offline` | Skip npm registry and OSV vulnerability lookups |
+| `--color` | Use ANSI colors even when the output is piped or logged (also respects `FORCE_COLOR`; `FORCE_COLOR=0` turns colors off) |
 | `--no-color` | Disable ANSI colors in terminal output (also respects `NO_COLOR`) |
 | `--verbose` | Show full `Checked / Not checked` breakdown, affected dependency names, and scanned directories |
 | `--all-paths` | Show every simple dependency chain to the package, not just the shortest (up to 100 per copy; also in `--json` output as `allChains`) |

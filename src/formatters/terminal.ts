@@ -53,6 +53,13 @@ function formatBreakLine(
   return item;
 }
 
+/** Without a flag, FORCE_COLOR decides before NO_COLOR, as in Node.js itself. */
+function colorsByDefault(): boolean {
+  const { FORCE_COLOR: force, NO_COLOR: noColor } = process.env;
+  if (force) return force !== '0' && force !== 'false';
+  return !noColor && Boolean(process.stdout.isTTY);
+}
+
 function formatChain(chain: DependencyChain, c: Colors): string {
   if (chain.steps.length === 0) return c.dim('(unknown chain)');
   const pathStr = chain.steps
@@ -78,9 +85,7 @@ export function formatTerminal(
   report: PackageReport,
   options: { color?: boolean; verbose?: boolean } = {},
 ): string {
-  const useColor =
-    options.color ?? (!process.env.NO_COLOR && Boolean(process.stdout.isTTY));
-  const c = makeColors(useColor);
+  const c = makeColors(options.color ?? colorsByDefault());
   const lines: string[] = [];
 
   const versions = [...new Set(report.graph.instances.map((i) => i.version))];

@@ -16,6 +16,7 @@ Explain why one or more packages are in your JS project's dependency tree, in pl
 Options:
   --json           Output one JSON object or an array for multiple packages
   --offline        Skip npm registry and OSV vulnerability lookups
+  --color          Use ANSI colors even when the output is piped or logged
   --no-color       Disable ANSI colors in terminal output
   --verbose        Show full Checked / Not checked breakdown
   --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
@@ -49,6 +50,7 @@ export async function runCli(argv: string[]): Promise<number> {
       options: {
         json: { type: 'boolean', default: false },
         offline: { type: 'boolean', default: false },
+        color: { type: 'boolean', default: false },
         'no-color': { type: 'boolean', default: false },
         verbose: { type: 'boolean', default: false },
         'all-paths': { type: 'boolean', default: false },
@@ -107,7 +109,7 @@ export async function runCli(argv: string[]): Promise<number> {
     if (values.json) {
       console.log(formatJson(reports.length === 1 ? reports[0] : reports));
     } else {
-      const color = values['no-color'] ? false : undefined;
+      const color = values['no-color'] ? false : values.color || undefined;
       for (const report of reports) {
         console.log(formatTerminal(report, { color, verbose: values.verbose }));
       }

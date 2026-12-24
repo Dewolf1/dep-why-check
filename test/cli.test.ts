@@ -15,6 +15,7 @@ const tempDirs: string[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   while (tempDirs.length > 0) {
     await rm(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -36,6 +37,7 @@ describe('CLI', () => {
       Options:
         --json           Output one JSON object or an array for multiple packages
         --offline        Skip npm registry and OSV vulnerability lookups
+        --color          Use ANSI colors even when the output is piped or logged
         --no-color       Disable ANSI colors in terminal output
         --verbose        Show full Checked / Not checked breakdown
         --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
@@ -130,6 +132,47 @@ describe('CLI', () => {
     });
     const rendered = formatTerminal(report, { color: false });
     expect(rendered).toContain('registry check skipped: registry error (network unreachable)');
+  });
+
+  it('lets --color, --no-color, FORCE_COLOR and NO_COLOR decide about colors', async () => {
+    const isTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const isColored = async (
+      flags: string[],
+      env: { FORCE_COLOR?: string; NO_COLOR?: string },
+      tty = false,
+    ): Promise<boolean> => {
+      vi.stubEnv('FORCE_COLOR', env.FORCE_COLOR);
+      vi.stubEnv('NO_COLOR', env.NO_COLOR);
+      Object.defineProperty(process.stdout, 'isTTY', { value: tty, configurable: true });
+      logSpy.mockClear();
+      await runCli(['ms', '--cwd', fixtureDir, '--offline', ...flags]);
+      return String(logSpy.mock.calls[0][0]).includes('\x1b[');
+    };
+
+    try {
+      expect(await isColored([], {})).toBe(false);
+      expect(await isColored([], {}, true)).toBe(true);
+      expect(await isColored([], { NO_COLOR: '1' }, true)).toBe(false);
+
+      expect(await isColored(['--color'], {})).toBe(true);
+      expect(await isColored(['--color'], { NO_COLOR: '1' })).toBe(true);
+      expect(await isColored(['--color'], { FORCE_COLOR: '0' })).toBe(true);
+      expect(await isColored(['--no-color'], { FORCE_COLOR: '1' }, true)).toBe(false);
+      expect(await isColored(['--color', '--no-color'], {}, true)).toBe(false);
+
+      for (const value of ['1', '3', 'true']) {
+        expect(await isColored([], { FORCE_COLOR: value })).toBe(true);
+        expect(await isColored([], { FORCE_COLOR: value, NO_COLOR: '1' })).toBe(true);
+      }
+      expect(await isColored([], { FORCE_COLOR: '' })).toBe(false);
+      expect(await isColored([], { FORCE_COLOR: '0' }, true)).toBe(false);
+      expect(await isColored([], { FORCE_COLOR: 'false' }, true)).toBe(false);
+    } finally {
+      if (isTTY) Object.defineProperty(process.stdout, 'isTTY', isTTY);
+      else Reflect.deleteProperty(process.stdout, 'isTTY');
+      logSpy.mockRestore();
+    }
   });
 
   it('exits with code 1 when package is not in lockfile', async () => {
