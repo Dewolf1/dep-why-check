@@ -170,6 +170,95 @@ describe('usage analyzer', () => {
     expect(workflowCfg.hits[0].file).toBe('.github/workflows/ci.yml');
   });
 
+  it('detects shared configs, plugins and types in tsconfig files', async () => {
+    const dir = await makeTempProject();
+    await writeFile(
+      path.resolve(dir, 'tsconfig.json'),
+      [
+        '{',
+        '  // A comment with "@tsconfig/commented" and a trailing comma below',
+        '  "extends": "@tsconfig/node20/tsconfig.json",',
+        '  "compilerOptions": {',
+        '    "jsx": "react",',
+        '    "outDir": "dist", /* "typescript" */',
+        '    "types": ["node", "vitest/globals", "babel__core"],',
+        '    "plugins": [{ "name": "typescript-plugin-css-modules" }],',
+        '  },',
+        '}',
+      ].join('\n'),
+    );
+    await writeFile(
+      path.resolve(dir, 'tsconfig.build.json'),
+      '{ "extends": ["./tsconfig.json", "@tsconfig/strictest"] }\n',
+    );
+
+    const hitsOf = async (name: string) =>
+      (await analyzeUsage(dir, name)).hits.map((hit) => [hit.file, hit.line, hit.kind, hit.specifier]);
+
+    expect(await hitsOf('@tsconfig/node20')).toEqual([
+      ['tsconfig.json', 3, 'config', '@tsconfig/node20/tsconfig.json'],
+    ]);
+    expect(await hitsOf('@tsconfig/strictest')).toEqual([
+      ['tsconfig.build.json', 1, 'config', '@tsconfig/strictest'],
+    ]);
+    expect(await hitsOf('vitest')).toEqual([['tsconfig.json', 7, 'config', 'vitest/globals']]);
+    expect(await hitsOf('@types/node')).toEqual([['tsconfig.json', 7, 'config', 'node']]);
+    expect(await hitsOf('@types/babel__core')).toEqual([['tsconfig.json', 7, 'config', 'babel__core']]);
+    expect(await hitsOf('typescript-plugin-css-modules')).toEqual([
+      ['tsconfig.json', 8, 'config', 'typescript-plugin-css-modules'],
+    ]);
+    // "jsx": "react" is a compiler mode, and comments are not configuration.
+    for (const name of ['react', 'typescript', '@tsconfig/commented']) {
+      expect(await hitsOf(name)).toEqual([]);
+    }
+  });
+
+  it('ignores a tsconfig that cannot be parsed', async () => {
+    const dir = await makeTempProject();
+    await writeFile(path.resolve(dir, 'tsconfig.json'), '{ "extends": "@tsconfig/node20/tsconfig.json"');
+    expect((await analyzeUsage(dir, '@tsconfig/node20')).hits).toEqual([]);
+  });
+
+  it('detects Prettier and Stylelint plugins in rc files, but not Prettier parsers', async () => {
+    const dir = await makeTempProject();
+    await writeFile(
+      path.resolve(dir, '.prettierrc'),
+      'parser: babel\nplugins:\n  - prettier-plugin-svelte\n  - "@trivago/prettier-plugin-sort-imports"\n',
+    );
+    await writeFile(
+      path.resolve(dir, '.prettierrc.json'),
+      '{ "plugins": ["prettier-plugin-tailwindcss"], "overrides": [{ "files": "*.ts", "options": { "parser": "typescript" } }] }\n',
+    );
+    await writeFile(path.resolve(dir, '.stylelintrc.yml'), 'extends: [stylelint-config-standard, "stylelint-config-html/vue"]\n');
+
+    const filesFor = async (name: string) => (await analyzeUsage(dir, name)).hits.map((hit) => hit.file);
+
+    expect(await filesFor('prettier-plugin-svelte')).toEqual(['.prettierrc']);
+    expect(await filesFor('@trivago/prettier-plugin-sort-imports')).toEqual(['.prettierrc']);
+    expect(await filesFor('prettier-plugin-tailwindcss')).toEqual(['.prettierrc.json']);
+    expect(await filesFor('stylelint-config-standard')).toEqual(['.stylelintrc.yml']);
+    expect(await filesFor('stylelint-config-html')).toEqual(['.stylelintrc.yml']);
+    expect(await filesFor('babel')).toEqual([]);
+    expect(await filesFor('typescript')).toEqual([]);
+  });
+
+  it('detects the prettier and stylelint keys of package.json', async () => {
+    const dir = await makeTempProject();
+    const write = (config: object) =>
+      writeFile(path.resolve(dir, 'package.json'), JSON.stringify({ name: 'app', ...config }));
+
+    await write({ prettier: '@company/prettier-config', stylelint: { extends: 'stylelint-config-standard' } });
+    expect((await analyzeUsage(dir, '@company/prettier-config')).hits).toEqual([
+      { file: 'package.json', line: 1, kind: 'config', specifier: 'prettier config' },
+    ]);
+    expect((await analyzeUsage(dir, 'stylelint-config-standard')).hits).toEqual([
+      { file: 'package.json', line: 1, kind: 'config', specifier: 'stylelint config' },
+    ]);
+
+    await write({ prettier: { overrides: [{ files: '*.ts', options: { parser: 'typescript' } }] } });
+    expect((await analyzeUsage(dir, 'typescript')).hits).toEqual([]);
+  });
+
   it('detects package references in package.json config keys, .husky/*, and Dockerfile', async () => {
     const dir = await makeTempProject();
     await mkdir(path.resolve(dir, '.husky'), { recursive: true });

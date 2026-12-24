@@ -73,11 +73,20 @@ function matchesPackageSpecifier(specifier: string, packageName: string): boolea
   return specifier === packageName || specifier.startsWith(`${packageName}/`);
 }
 
+const TSCONFIG_RE = /^tsconfig(?:\..+)?\.json$/i;
+const PRETTIERRC_RE = /^\.prettierrc(?:\.[^.]+)?$/i;
+// A parser is a name built into Prettier, such as "babel" or "typescript", not a package.
+const PRETTIER_PARSER_RE = /(['"]?)\bparser\1\s*[:=]\s*(['"]?)[\w-]+\2/g;
+// Without an extension, these files are YAML or JSON.
+const YAML_RC_RE = /^\.(?:prettier|stylelint)rc(?:\.ya?ml)?$/i;
+
 function isConfigFile(relPath: string): boolean {
   const base = path.posix.basename(relPath);
   if (/\.config\.[^.]+$/i.test(base)) return true;
   if (/^\.babelrc(?:\.[^.]+)?$/i.test(base)) return true;
   if (/^\.eslintrc(?:\.[^.]+)?$/i.test(base)) return true;
+  if (/^\.(?:prettier|stylelint)rc(?:\.[^.]+)?$/i.test(base)) return true;
+  if (TSCONFIG_RE.test(base)) return true;
   if (/^\.github\/workflows\/[^/]+\.ya?ml$/i.test(relPath)) return true;
   if (/^\.husky\/[^/]+$/i.test(relPath)) return true;
   if (/^\.(?:storybook|vitepress)\/.+\.(?:[cm]?[jt]sx?|json|ya?ml)$/i.test(relPath)) return true;
@@ -176,25 +185,86 @@ function scanSourceContent(relFile: string, content: string): UsageHit[] {
   return hits;
 }
 
+/** Blank out the comments and trailing commas that tsconfig files allow, keeping every offset. */
+function blankJsonExtras(content: string): string {
+  const blank = (text: string) => text.replace(/[^\r\n]/g, ' ');
+  return content
+    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (match) =>
+      match.startsWith('"') ? match : blank(match),
+    )
+    .replace(/"(?:\\.|[^"\\])*"|,(?=\s*[\]}])/g, (match) => (match === ',' ? ' ' : match));
+}
+
+/** `types: ["babel__core"]` loads `@types/babel__core`, which holds the types of `@babel/core`. */
+function matchesTypeReference(reference: string, packageName: string): boolean {
+  return (
+    matchesPackageSpecifier(reference, packageName) ||
+    (packageName.startsWith('@types/') &&
+      matchesPackageSpecifier(reference, packageName.slice('@types/'.length)))
+  );
+}
+
+/**
+ * Only the keys that name packages count: `"jsx": "react"` is a compiler mode, not a use of react.
+ */
+function scanTsconfigContent(relFile: string, rawLines: string[], packageName: string): UsageHit[] {
+  const text = blankJsonExtras(rawLines.join('\n'));
+  let config: { extends?: unknown; compilerOptions?: { plugins?: unknown; types?: unknown } } | null;
+  try {
+    config = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return [];
+  }
+
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
+  const isText = (value: unknown): value is string => typeof value === 'string';
+  const options = config?.compilerOptions;
+  const specifiers = [
+    ...list(config?.extends)
+      .filter(isText)
+      .filter((name) => matchesPackageSpecifier(name, packageName)),
+    ...list(options?.plugins)
+      .map((plugin) => (plugin as { name?: unknown } | null | undefined)?.name)
+      .filter(isText)
+      .filter((name) => matchesPackageSpecifier(name, packageName)),
+    ...list(options?.types)
+      .filter(isText)
+      .filter((name) => matchesTypeReference(name, packageName)),
+  ];
+
+  const lines = text.split('\n');
+  return [...new Set(specifiers)].map((specifier) => ({
+    file: relFile,
+    line: lines.findIndex((line) => line.includes(JSON.stringify(specifier))) + 1 || 1,
+    kind: 'config',
+    specifier,
+  }));
+}
+
 function scanConfigContent(
   relFile: string,
   lines: string[],
   packageName: string,
   existingHitLines: Set<number>,
 ): UsageHit[] {
+  const base = path.posix.basename(relFile);
+  if (TSCONFIG_RE.test(base)) return scanTsconfigContent(relFile, lines, packageName);
+
   const hits: UsageHit[] = [];
+  const isPrettierrc = PRETTIERRC_RE.test(base);
   const escaped = escapeRegExp(packageName);
   const quotedRe = new RegExp(`['"\`](${escaped}(?:/[^'"\`]*)?)['"\`]`);
-  const unquotedRe = new RegExp(`(?:^|[\\s:'"\`/,])(${escaped})(?:$|[\\s:'"\`/,])`);
+  const unquotedRe = new RegExp(`(?:^|[\\s:'"\`/,[])(${escaped})(?:$|[\\s:'"\`/,\\]])`);
   const allowUnquoted =
     /^\.github\/workflows\//i.test(relFile) ||
     /^\.husky\//i.test(relFile) ||
-    /^Dockerfile/i.test(path.posix.basename(relFile));
+    /^Dockerfile/i.test(base) ||
+    YAML_RC_RE.test(base);
 
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
     if (existingHitLines.has(lineNum)) continue;
-    const line = lines[i];
+    const line = isPrettierrc ? lines[i].replace(PRETTIER_PARSER_RE, '') : lines[i];
     const match = line.match(quotedRe) ?? (allowUnquoted ? line.match(unquotedRe) : null);
     if (match) {
       hits.push({
@@ -230,7 +300,22 @@ async function getPackageBinNames(cwd: string, packageName: string): Promise<str
   return [baseName];
 }
 
-const PKG_CONFIG_KEYS = ['jest', 'babel', 'eslintConfig', 'lint-staged', 'husky'] as const;
+const PKG_CONFIG_KEYS = [
+  'jest',
+  'babel',
+  'eslintConfig',
+  'lint-staged',
+  'husky',
+  'prettier',
+  'stylelint',
+] as const;
+
+/** A copy of a Prettier config without its `parser` options, which name no package. */
+function withoutParsers(config: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(config ?? null, (key, value) => (key === 'parser' ? undefined : value)),
+  );
+}
 
 function containsPackageString(value: unknown, packageName: string): boolean {
   if (typeof value === 'string') {
@@ -282,7 +367,8 @@ async function scanPackageJson(
   }
 
   for (const key of PKG_CONFIG_KEYS) {
-    if (key in parsed && containsPackageString(parsed[key], packageName)) {
+    const value = key === 'prettier' ? withoutParsers(parsed[key]) : parsed[key];
+    if (key in parsed && containsPackageString(value, packageName)) {
       hits.push({
         file: 'package.json',
         line: 1,
