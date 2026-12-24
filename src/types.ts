@@ -155,10 +155,13 @@ export interface VulnerabilityInfo {
   severity?: string;
   fixedVersion?: string;
   url?: string;
+  /** The installed versions that the advisory affects */
+  affectedVersions?: string[];
 }
 
 export interface VulnerabilityResult {
   vulnerabilities: VulnerabilityInfo[];
+  /** Why the check did not run, or which installed version it could not cover */
   skippedReason?: string;
 }
 

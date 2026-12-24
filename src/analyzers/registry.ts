@@ -131,18 +131,48 @@ export async function fetchRegistryInfo(
 }
 
 /**
- * Query OSV (https://api.osv.dev/v1/query) for known vulnerabilities affecting `packageName@installedVersion`.
- * Never throws; returns `skippedReason` if offline or if the request fails.
+ * Query OSV (https://api.osv.dev/v1/query) for known vulnerabilities affecting any installed version of
+ * `packageName`. An advisory that affects several versions is listed once, with all of them.
+ * Never throws; returns `skippedReason` if offline or if a request fails.
  */
 export async function fetchVulnerabilities(
   packageName: string,
-  installedVersion: string,
+  installedVersions: string | string[],
   options: { offline?: boolean; timeoutMs?: number; fetchFn?: FetchLike } = {},
 ): Promise<VulnerabilityResult> {
   if (options.offline) {
     return { vulnerabilities: [], skippedReason: 'offline mode' };
   }
 
+  const versions = [
+    ...new Set(Array.isArray(installedVersions) ? installedVersions : [installedVersions]),
+  ];
+  const results = await Promise.all(
+    versions.map((version) => queryOsv(packageName, version, options)),
+  );
+
+  const byId = new Map<string, VulnerabilityInfo & { affectedVersions: string[] }>();
+  results.forEach((result, i) => {
+    for (const vulnerability of result.vulnerabilities) {
+      const known = byId.get(vulnerability.id);
+      if (known) known.affectedVersions.push(versions[i]);
+      else byId.set(vulnerability.id, { ...vulnerability, affectedVersions: [versions[i]] });
+    }
+  });
+
+  const failed = versions.filter((_, i) => results[i].skippedReason);
+  let skippedReason = results.find((result) => result.skippedReason)?.skippedReason;
+  if (skippedReason && failed.length < versions.length) {
+    skippedReason += ` for ${failed.map((version) => `v${version}`).join(', ')}`;
+  }
+  return { vulnerabilities: [...byId.values()], ...(skippedReason ? { skippedReason } : {}) };
+}
+
+async function queryOsv(
+  packageName: string,
+  installedVersion: string,
+  options: { timeoutMs?: number; fetchFn?: FetchLike },
+): Promise<VulnerabilityResult> {
   const fetchFn = options.fetchFn ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 

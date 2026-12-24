@@ -341,7 +341,31 @@ describe('CLI', () => {
 
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }));
     await inspectPackage('ms', { cwd: fixtureDir, timeoutMs: 5000, fetchFn: fetchMock as typeof fetch });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // One registry lookup, and an OSV lookup for each of the two installed versions
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports a vulnerable nested copy next to a safe hoisted one', async () => {
+    const osv = (vulnerable: string, broken?: string) =>
+      (async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input).includes('registry.npmjs.org')) return new Response('{}', { status: 200 });
+        const { version } = JSON.parse(String(init?.body)) as { version: string };
+        if (version === broken) return new Response('', { status: 503 });
+        const vulns = version === vulnerable ? [{ id: 'GHSA-nested', summary: 'ReDoS' }] : [];
+        return new Response(JSON.stringify({ vulns }), { status: 200 });
+      }) as typeof fetch;
+
+    // The fixture installs ms 2.0.0 and 2.1.3.
+    const report = await inspectPackage('ms', { cwd: fixtureDir, fetchFn: osv('2.1.3') });
+    expect(report.vulnerabilities.vulnerabilities[0].affectedVersions).toEqual(['2.1.3']);
+    expect(report.verdict.explanation).toContain('1 known OSV vulnerability found in installed v2.1.3.');
+    const rendered = formatTerminal(report, { color: false });
+    expect(rendered).toContain('GHSA-nested (v2.1.3) ReDoS');
+    expect(rendered).not.toContain('No known OSV vulnerabilities');
+
+    const partial = await inspectPackage('ms', { cwd: fixtureDir, fetchFn: osv('2.1.3', '2.0.0') });
+    const partialRendered = formatTerminal(partial, { color: false });
+    expect(partialRendered).toContain('vulnerability check skipped: OSV error (HTTP 503) for v2.0.0');
+    expect(partialRendered).toContain('GHSA-nested (v2.1.3) ReDoS');
   });
 });
-

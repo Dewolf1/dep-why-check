@@ -265,8 +265,16 @@ export function buildVerdict(
     );
   }
   if (vulnerabilities.vulnerabilities.length > 0) {
+    const affected = [
+      ...new Set(vulnerabilities.vulnerabilities.flatMap((v) => v.affectedVersions ?? [])),
+    ];
+    const isDuplicated = new Set(graph.instances.map((i) => i.version)).size > 1;
+    const where =
+      isDuplicated && affected.length > 0
+        ? `in installed ${affected.map((version) => `v${version}`).join(', ')}`
+        : 'for the installed version';
     explanation.push(
-      `${vulnerabilities.vulnerabilities.length} known OSV vulnerabilit${vulnerabilities.vulnerabilities.length === 1 ? 'y' : 'ies'} found for the installed version.`,
+      `${vulnerabilities.vulnerabilities.length} known OSV vulnerabilit${vulnerabilities.vulnerabilities.length === 1 ? 'y' : 'ies'} found ${where}.`,
     );
   }
 

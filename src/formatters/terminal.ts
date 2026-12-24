@@ -259,11 +259,15 @@ export function formatTerminal(
     }
   } else if (report.vulnerabilities.vulnerabilities.length === 0) {
     lines.push(`  ${c.green('✓')} No known OSV vulnerabilities`);
-  } else {
-    for (const vuln of report.vulnerabilities.vulnerabilities.slice(0, 5)) {
-      const sev = vuln.severity ? `[${vuln.severity}] ` : '';
-      lines.push(`  ${c.red('✗')} ${c.bold(vuln.id)} ${c.red(sev)}${vuln.summary ?? ''}`);
-    }
+  }
+  const isDuplicated = new Set(report.graph.instances.map((i) => i.version)).size > 1;
+  for (const vuln of report.vulnerabilities.vulnerabilities.slice(0, 5)) {
+    const versions =
+      isDuplicated && vuln.affectedVersions
+        ? `(${vuln.affectedVersions.map((version) => `v${version}`).join(', ')}) `
+        : '';
+    const sev = vuln.severity ? `[${vuln.severity}] ` : '';
+    lines.push(`  ${c.red('✗')} ${c.bold(vuln.id)} ${versions}${c.red(sev)}${vuln.summary ?? ''}`);
   }
 
   // What would break

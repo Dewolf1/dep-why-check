@@ -78,7 +78,6 @@ async function buildReport(
   }
 
   const uniqueVersions = [...new Set(graphAnalysis.instances.map((i) => i.version))];
-  const primaryVersion = uniqueVersions[0];
 
   const [size, usages, registry, vulnerabilities] = await Promise.all([
     analyzeSize(cwd, graphAnalysis.instances),
@@ -88,7 +87,7 @@ async function buildReport(
       timeoutMs: options.timeoutMs,
       fetchFn: options.fetchFn,
     }),
-    fetchVulnerabilities(packageName, primaryVersion, {
+    fetchVulnerabilities(packageName, uniqueVersions, {
       offline: options.offline,
       timeoutMs: options.timeoutMs,
       fetchFn: options.fetchFn,
