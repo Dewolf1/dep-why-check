@@ -23,6 +23,14 @@ describe('alternatives', () => {
     expect(alt!.minNodeVersion).toBe('20');
   });
 
+  it('suggests native JS replacements for legacy micro-polyfills', () => {
+    expect(getAlternativeSuggestion('bluebird')?.alternative).toContain('Promise');
+    expect(getAlternativeSuggestion('underscore')?.alternative).toContain('Native ES');
+    expect(getAlternativeSuggestion('object-assign')?.alternative).toContain('Object.assign()');
+    expect(getAlternativeSuggestion('isarray')?.alternative).toBe('Array.isArray()');
+    expect(getAlternativeSuggestion('inherits')?.alternative).toContain('class');
+  });
+
   it('returns undefined for unknown packages', () => {
     expect(getAlternativeSuggestion('some-random-pkg')).toBeUndefined();
   });
