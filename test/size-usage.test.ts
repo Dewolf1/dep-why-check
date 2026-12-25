@@ -220,8 +220,11 @@ describe('usage analyzer', () => {
     );
 
     const storybookUsage = await analyzeUsage(dir, '@storybook/react-vite');
-    expect(storybookUsage.isUsedInSource).toBe(true);
-    expect(storybookUsage.hits[0].file).toBe('.storybook/main.ts');
+    expect(storybookUsage.isUsedInSource).toBe(false);
+    expect(storybookUsage.hits[0]).toMatchObject({
+      file: '.storybook/main.ts',
+      kind: 'type-import',
+    });
     expect(storybookUsage.scannedDirs).toEqual(['.storybook', '.vitepress']);
 
     const addonUsage = await analyzeUsage(dir, '@storybook/addon-essentials');

@@ -150,21 +150,138 @@ function blankOutsideScriptBlocks(content: string): string {
   return chars.join('');
 }
 
+function classifyStaticImport(clause: string): 'import' | 'type-import' {
+  const trimmed = clause.trim();
+  // `import type ... from` / `export type ... from` (all bindings type-only).
+  if (/^type(?=[\s{*])/.test(trimmed) && trimmed.slice(4).trim().length > 0) {
+    return 'type-import';
+  }
+  // Inline type specifiers are type-only only when every named specifier is
+  // marked `type`; any runtime specifier keeps the declaration a runtime import.
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return 'import';
+  const inner = trimmed.slice(1, -1).trim();
+  if (!inner) return 'import';
+  const specifiers = inner
+    .split(',')
+    .map((specifier) => specifier.trim())
+    .filter(Boolean);
+  if (
+    specifiers.length > 0 &&
+    specifiers.every((specifier) => /^type\s+(?!as(?:\s|$))/.test(specifier))
+  ) {
+    return 'type-import';
+  }
+  return 'import';
+}
+
+function lineNumberAt(content: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i++) {
+    if (content.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+// Blank out JS/TS comments while preserving offsets, newlines, and string
+// literals so import specifiers stay intact and reported line numbers match.
+function maskComments(content: string): string {
+  const chars = content.split('');
+  type State = 'code' | 'single' | 'double' | 'template' | 'line-comment' | 'block-comment';
+  let state: State = 'code';
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+
+    if (state === 'code') {
+      if (ch === '/' && next === '/') {
+        chars[i] = ' ';
+        chars[i + 1] = ' ';
+        state = 'line-comment';
+        i++;
+      } else if (ch === '/' && next === '*') {
+        chars[i] = ' ';
+        chars[i + 1] = ' ';
+        state = 'block-comment';
+        i++;
+      } else if (ch === "'") {
+        state = 'single';
+      } else if (ch === '"') {
+        state = 'double';
+      } else if (ch === '`') {
+        state = 'template';
+      }
+      continue;
+    }
+
+    if (state === 'line-comment') {
+      if (ch === '\n' || ch === '\r') {
+        state = 'code';
+      } else {
+        chars[i] = ' ';
+      }
+      continue;
+    }
+
+    if (state === 'block-comment') {
+      if (ch === '*' && next === '/') {
+        chars[i] = ' ';
+        chars[i + 1] = ' ';
+        state = 'code';
+        i++;
+      } else if (ch !== '\n' && ch !== '\r') {
+        chars[i] = ' ';
+      }
+      continue;
+    }
+
+    if (ch === '\\') {
+      i++;
+    } else if (
+      (state === 'single' && ch === "'") ||
+      (state === 'double' && ch === '"') ||
+      (state === 'template' && ch === '`')
+    ) {
+      state = 'code';
+    }
+  }
+
+  return chars.join('');
+}
+
 function scanSourceContent(relFile: string, content: string): UsageHit[] {
   const hits: UsageHit[] = [];
-  const lines = content.split(/\r?\n/);
+  const source = maskComments(content);
+  const lines = source.split(/\r?\n/);
+  const staticHitsByLine = new Map<number, UsageHit[]>();
 
-  const staticImportRe = /\b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"`]([^'"`]+)['"`]/g;
+  const staticFromRe =
+    /\b(import|export)\s+((?:[^\n'"`;{}]|\{[^{}]*\})*?)\s+from\s+['"`]([^'"`]+)['"`]/g;
+  const sideEffectImportRe = /\bimport\s+['"`]([^'"`]+)['"`]/g;
   const requireRe = /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
   const dynamicImportRe = /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+
+  const addStaticHit = (index: number, kind: 'import' | 'type-import', specifier: string) => {
+    const line = lineNumberAt(source, index);
+    const lineHits = staticHitsByLine.get(line) ?? [];
+    lineHits.push({ file: relFile, line, kind, specifier });
+    staticHitsByLine.set(line, lineHits);
+  };
+
+  for (const match of source.matchAll(staticFromRe)) {
+    addStaticHit(match.index ?? 0, classifyStaticImport(match[2]), match[3]);
+  }
+  for (const match of source.matchAll(sideEffectImportRe)) {
+    addStaticHit(match.index ?? 0, 'import', match[1]);
+  }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const lineNum = i + 1;
 
-    for (const match of line.matchAll(staticImportRe)) {
-      hits.push({ file: relFile, line: lineNum, kind: 'import', specifier: match[1] });
-    }
+    const staticHits = staticHitsByLine.get(lineNum);
+    if (staticHits) hits.push(...staticHits);
+
     for (const match of line.matchAll(requireRe)) {
       hits.push({ file: relFile, line: lineNum, kind: 'require', specifier: match[1] });
     }
@@ -349,7 +466,9 @@ export async function analyzeUsageForPackages(
   for (const [name, { source, config }] of matches) {
     const pkgHits = await scanPackageJson(cwd, manifest, name);
     results.set(name, {
-      isUsedInSource: source.length > 0,
+      isUsedInSource: source.some(
+        (hit) => hit.kind === 'import' || hit.kind === 'require' || hit.kind === 'dynamic-import',
+      ),
       isUsedInScripts: pkgHits.some((hit) => hit.kind === 'script'),
       isUsedInConfig: config.length > 0 || pkgHits.some((hit) => hit.kind === 'config'),
       hits: [...source, ...config, ...pkgHits],
