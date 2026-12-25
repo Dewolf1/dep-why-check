@@ -59,10 +59,24 @@ function formatErrorReason(err: unknown, source: 'registry' | 'OSV', timeoutMs: 
  * Fetch package maintenance & publish metadata from the npm registry.
  * Never throws; returns `skippedReason` if offline or if the request fails.
  */
+const STALE_THRESHOLD_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+
+export function computeMaintenanceStatus(
+  latestPublishDate: string | undefined,
+  deprecated: string | undefined,
+  now: number = Date.now(),
+): RegistryInfo['maintenanceStatus'] {
+  if (deprecated) return 'deprecated';
+  if (!latestPublishDate) return undefined;
+  const ts = Date.parse(latestPublishDate);
+  if (Number.isNaN(ts)) return undefined;
+  return now - ts > STALE_THRESHOLD_MS ? 'stale' : 'active';
+}
+
 export async function fetchRegistryInfo(
   packageName: string,
   installedVersions: string | string[],
-  options: { offline?: boolean; timeoutMs?: number; fetchFn?: FetchLike } = {},
+  options: { offline?: boolean; timeoutMs?: number; fetchFn?: FetchLike; now?: number } = {},
 ): Promise<RegistryInfo> {
   if (options.offline) {
     return { skippedReason: 'offline mode' };
@@ -96,6 +110,11 @@ export async function fetchRegistryInfo(
     const latestPublishDate = latestVersion ? data.time?.[latestVersion] : undefined;
     const lastPublishDate = installedPublishDate ?? latestPublishDate ?? data.time?.modified;
     const deprecated = data.versions?.[primaryVersion]?.deprecated;
+    const maintenanceStatus = computeMaintenanceStatus(
+      latestPublishDate ?? lastPublishDate,
+      deprecated,
+      options.now,
+    );
 
     return {
       latestVersion,
@@ -104,6 +123,7 @@ export async function fetchRegistryInfo(
       latestPublishDate,
       lastPublishDate,
       deprecated,
+      maintenanceStatus,
     };
   } catch (err) {
     return { skippedReason: formatErrorReason(err, 'registry', timeoutMs) };

@@ -258,6 +258,11 @@ export function buildVerdict(
   // 4. Maintenance / security notes
   if (registry.deprecated) {
     explanation.push(`Deprecated on npm: "${registry.deprecated}".`);
+  } else if (registry.maintenanceStatus === 'stale') {
+    const pubDate = (registry.latestPublishDate ?? registry.lastPublishDate ?? '').slice(0, 10);
+    explanation.push(
+      `No new npm release in 2+ years${pubDate ? ` (latest published ${pubDate})` : ''} — package may be unmaintained.`,
+    );
   }
   if (vulnerabilities.vulnerabilities.length > 0) {
     explanation.push(

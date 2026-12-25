@@ -73,10 +73,20 @@ describe('registry and OSV lookups', () => {
       );
     }) as typeof fetch;
 
-    const reg = await fetchRegistryInfo('lodash', '4.17.21', { fetchFn: mockFetch });
+    const reg = await fetchRegistryInfo('lodash', '4.17.21', {
+      fetchFn: mockFetch,
+      now: Date.parse('2022-01-01T00:00:00.000Z'),
+    });
     expect(reg.latestVersion).toBe('4.17.21');
     expect(reg.lastPublishDate).toBe('2021-02-20T15:42:16.891Z');
+    expect(reg.maintenanceStatus).toBe('active');
     expect(reg.skippedReason).toBeUndefined();
+
+    const staleReg = await fetchRegistryInfo('lodash', '4.17.21', {
+      fetchFn: mockFetch,
+      now: Date.parse('2026-01-01T00:00:00.000Z'),
+    });
+    expect(staleReg.maintenanceStatus).toBe('stale');
 
     const osv = await fetchVulnerabilities('lodash', '4.17.21', { fetchFn: mockFetch });
     expect(osv.vulnerabilities).toHaveLength(1);
