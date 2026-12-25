@@ -391,6 +391,16 @@ describe('verdict engine (plain-english)', () => {
     expect(verdict.headline).toContain('upgrade to 4.17.21 (1 with no fix available)');
     expect(verdict.headline).toContain('3 known vulnerabilities');
   });
+
+  it('adds a maintenance warning when registry maintenanceStatus is stale', () => {
+    const staleRegistry: RegistryInfo = {
+      latestVersion: '1.0.0',
+      latestPublishDate: '2020-01-01T00:00:00.000Z',
+      maintenanceStatus: 'stale',
+    };
+    const verdict = buildVerdict(makeGraph(), unusedUsage, staleRegistry, noVulns);
+    expect(verdict.explanation.some((e) => e.includes('2+ years') && e.includes('2020-01-01'))).toBe(true);
+  });
 });
 
 describe('compareSemver', () => {

@@ -202,7 +202,11 @@ export function formatTerminal(
   } else {
     const latest = report.registry.latestVersion ?? 'unknown';
     const latestDate = formatDate(report.registry.latestPublishDate);
-    const depNote = report.registry.deprecated ? c.red(` [DEPRECATED: ${report.registry.deprecated}]`) : '';
+    const depNote = report.registry.deprecated
+      ? c.red(` [DEPRECATED: ${report.registry.deprecated}]`)
+      : report.registry.maintenanceStatus === 'stale'
+        ? c.yellow(' [STALE]')
+        : '';
     if (versions.length > 1) {
       const perVer = versions
         .map((v) => `v${v} (${formatDate(report.registry.versionPublishDates?.[v])})`)

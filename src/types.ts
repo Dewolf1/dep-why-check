@@ -145,6 +145,7 @@ export interface RegistryInfo {
   latestPublishDate?: string;
   lastPublishDate?: string;
   deprecated?: string;
+  maintenanceStatus?: 'active' | 'stale' | 'deprecated';
   skippedReason?: string;
 }
 
