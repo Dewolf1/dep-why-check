@@ -14,14 +14,15 @@ export const HELP_TEXT = `Usage: depwhy <package> [package...] [options]
 Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
 Options:
-  --json         Output one JSON object or an array for multiple packages
-  --offline      Skip npm registry and OSV vulnerability lookups
-  --no-color     Disable ANSI colors in terminal output
-  --verbose      Show full Checked / Not checked breakdown
-  --all-paths    Show every dependency chain to the package, not just the shortest (up to 100 per copy)
-  --cwd <dir>    Project directory to inspect (default: current directory)
-  -h, --help     Show this help message
-  -v, --version  Show version number
+  --json           Output one JSON object or an array for multiple packages
+  --offline        Skip npm registry and OSV vulnerability lookups
+  --no-color       Disable ANSI colors in terminal output
+  --verbose        Show full Checked / Not checked breakdown
+  --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
+  --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
+  --cwd <dir>      Project directory to inspect (default: current directory)
+  -h, --help       Show this help message
+  -v, --version    Show version number
 
 Examples:
   depwhy lodash
@@ -51,6 +52,7 @@ export async function runCli(argv: string[]): Promise<number> {
         'no-color': { type: 'boolean', default: false },
         verbose: { type: 'boolean', default: false },
         'all-paths': { type: 'boolean', default: false },
+        timeout: { type: 'string' },
         cwd: { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
         version: { type: 'boolean', short: 'v', default: false },
@@ -81,10 +83,24 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  let timeoutMs: number | undefined;
+  if (values.timeout !== undefined) {
+    const trimmed = values.timeout.trim();
+    const parsedTimeout = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
+    if (!Number.isSafeInteger(parsedTimeout) || parsedTimeout <= 0) {
+      console.error(
+        `Error: Invalid --timeout value "${values.timeout}". Expected a positive integer in milliseconds.`,
+      );
+      return 1;
+    }
+    timeoutMs = parsedTimeout;
+  }
+
   try {
     const reports = await inspectPackages(positionals, {
       cwd: values.cwd,
       offline: values.offline,
+      timeoutMs,
       allPaths: values['all-paths'],
     });
 

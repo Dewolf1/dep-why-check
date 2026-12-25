@@ -34,14 +34,15 @@ describe('CLI', () => {
       Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
       Options:
-        --json         Output one JSON object or an array for multiple packages
-        --offline      Skip npm registry and OSV vulnerability lookups
-        --no-color     Disable ANSI colors in terminal output
-        --verbose      Show full Checked / Not checked breakdown
-        --all-paths    Show every dependency chain to the package, not just the shortest (up to 100 per copy)
-        --cwd <dir>    Project directory to inspect (default: current directory)
-        -h, --help     Show this help message
-        -v, --version  Show version number
+        --json           Output one JSON object or an array for multiple packages
+        --offline        Skip npm registry and OSV vulnerability lookups
+        --no-color       Disable ANSI colors in terminal output
+        --verbose        Show full Checked / Not checked breakdown
+        --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
+        --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
+        --cwd <dir>      Project directory to inspect (default: current directory)
+        -h, --help       Show this help message
+        -v, --version    Show version number
 
       Examples:
         depwhy lodash
@@ -329,6 +330,18 @@ describe('CLI', () => {
     const verbose = formatTerminal(report, { color: false, verbose: true });
     expect(verbose).toContain('p1, p2, p3, p4, p5, p6, p7');
     expect(verbose).not.toContain('--verbose for all');
+  });
+
+  it('rejects invalid --timeout values and forwards valid timeoutMs', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await runCli(['ms', '--cwd', fixtureDir, '--timeout', 'abc'])).toBe(1);
+    expect(await runCli(['ms', '--cwd', fixtureDir, '--timeout', '0'])).toBe(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid --timeout value'));
+    errSpy.mockRestore();
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }));
+    await inspectPackage('ms', { cwd: fixtureDir, timeoutMs: 5000, fetchFn: fetchMock as typeof fetch });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 
