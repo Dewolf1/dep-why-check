@@ -24,6 +24,35 @@ function makeColors(enabled: boolean): Colors {
   };
 }
 
+const MAX_TERMINAL_DEPENDENTS = 5;
+
+function formatListWithCap(
+  items: string[],
+  verbose: boolean | undefined,
+  dimFn: (s: string) => string,
+): string {
+  if (verbose || items.length <= MAX_TERMINAL_DEPENDENTS) {
+    return items.join(', ');
+  }
+  const rest = items.length - MAX_TERMINAL_DEPENDENTS;
+  return `${items.slice(0, MAX_TERMINAL_DEPENDENTS).join(', ')} ${dimFn(`(+${rest} more; --verbose for all)`)}`;
+}
+
+function formatBreakLine(
+  item: string,
+  verbose: boolean | undefined,
+  dimFn: (s: string) => string,
+): string {
+  for (const prefix of ['Directly depended on by: ', 'Required as a peer dependency by: ']) {
+    if (item.startsWith(prefix)) {
+      const body = item.slice(prefix.length).replace(/\.$/, '');
+      const names = body.split(', ').filter(Boolean);
+      return `${prefix}${formatListWithCap(names, verbose, dimFn)}.`;
+    }
+  }
+  return item;
+}
+
 function formatChain(chain: DependencyChain, c: Colors): string {
   if (chain.steps.length === 0) return c.dim('(unknown chain)');
   const pathStr = chain.steps
@@ -152,11 +181,10 @@ export function formatTerminal(
       for (const d of inst.dependents) {
         uniqueDeps.set(d.name, (uniqueDeps.get(d.name) ?? false) || d.requiredByPeer);
       }
-      const depList = [...uniqueDeps.entries()]
+      const depLabels = [...uniqueDeps.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, isPeer]) => (isPeer ? `${name} ${c.magenta('(peer)')}` : name))
-        .join(', ');
-      lines.push(`  ${c.dim('Required by:')} ${depList}`);
+        .map(([name, isPeer]) => (isPeer ? `${name} ${c.magenta('(peer)')}` : name));
+      lines.push(`  ${c.dim('Required by:')} ${formatListWithCap(depLabels, options.verbose, c.dim)}`);
     }
   }
 
@@ -243,7 +271,7 @@ export function formatTerminal(
     lines.push('');
     lines.push(c.bold('What Would Break'));
     for (const item of report.verdict.whatWouldBreak) {
-      lines.push(`  ${c.yellow('!')} ${item}`);
+      lines.push(`  ${c.yellow('!')} ${formatBreakLine(item, options.verbose, c.dim)}`);
     }
   }
 
