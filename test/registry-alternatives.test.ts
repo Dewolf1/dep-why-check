@@ -23,6 +23,37 @@ describe('alternatives', () => {
     expect(alt!.minNodeVersion).toBe('20');
   });
 
+  it('suggests native Promise for bluebird', () => {
+    const alt = getAlternativeSuggestion('bluebird');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toBe('Native Promise');
+  });
+
+  it('suggests native ES methods for underscore', () => {
+    const alt = getAlternativeSuggestion('underscore');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toContain('Native ES methods');
+  });
+
+  it('suggests Object.assign for object-assign', () => {
+    const alt = getAlternativeSuggestion('object-assign');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toBe('Object.assign()');
+  });
+
+  it('suggests Array.isArray for isarray', () => {
+    const alt = getAlternativeSuggestion('isarray');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toBe('Array.isArray()');
+  });
+
+  it('suggests class extends or util.inherits for inherits', () => {
+    const alt = getAlternativeSuggestion('inherits');
+    expect(alt).toBeDefined();
+    expect(alt!.alternative).toContain('class extends');
+    expect(alt!.alternative).toContain('util.inherits()');
+  });
+
   it('returns undefined for unknown packages', () => {
     expect(getAlternativeSuggestion('some-random-pkg')).toBeUndefined();
   });

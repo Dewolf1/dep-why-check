@@ -84,6 +84,26 @@ const ALTERNATIVES: Record<string, Omit<AlternativeSuggestion, 'packageName'>> =
     alternative: 'URLSearchParams',
     note: 'Built into Node and browsers; legacy querystring is deprecated.',
   },
+  bluebird: {
+    alternative: 'Native Promise',
+    note: 'Native Promises cover most Bluebird use cases on Node 20+ (Promise.all/allSettled/any/race and async/await).',
+  },
+  underscore: {
+    alternative: 'Native ES methods or es-toolkit',
+    note: 'Most Underscore helpers have native ES equivalents; es-toolkit offers a smaller modern utility alternative.',
+  },
+  'object-assign': {
+    alternative: 'Object.assign()',
+    note: 'Built into standard JavaScript.',
+  },
+  isarray: {
+    alternative: 'Array.isArray()',
+    note: 'Built into standard JavaScript.',
+  },
+  inherits: {
+    alternative: 'class extends or util.inherits()',
+    note: 'Use native ES class inheritance or node:util inherits() for prototype inheritance.',
+  },
 };
 
 /**
