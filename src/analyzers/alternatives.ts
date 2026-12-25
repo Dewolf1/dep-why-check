@@ -80,6 +80,26 @@ const ALTERNATIVES: Record<string, Omit<AlternativeSuggestion, 'packageName'>> =
     note: 'request is deprecated; use built-in fetch() on Node 20+ for simple requests.',
     minNodeVersion: '20',
   },
+  bluebird: {
+    alternative: 'Native Promise / async-await',
+    note: 'Built-in ES Promises and Promise.allSettled/any cover most bluebird patterns.',
+  },
+  underscore: {
+    alternative: 'Native ES methods or es-toolkit',
+    note: 'Array/Object methods are built into JavaScript.',
+  },
+  'object-assign': {
+    alternative: 'Object.assign() or object spread ({ ...obj })',
+    note: 'Standard JavaScript built-in.',
+  },
+  isarray: {
+    alternative: 'Array.isArray()',
+    note: 'Standard JavaScript built-in.',
+  },
+  inherits: {
+    alternative: 'ES6 class ... extends',
+    note: 'Legacy prototype inheritance helper; use native classes or util.inherits.',
+  },
   querystring: {
     alternative: 'URLSearchParams',
     note: 'Built into Node and browsers; legacy querystring is deprecated.',
