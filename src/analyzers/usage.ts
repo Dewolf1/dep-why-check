@@ -85,11 +85,16 @@ function isConfigFile(relPath: string): boolean {
   return false;
 }
 
+interface ProjectFile {
+  path: string;
+  isSrc: boolean;
+  isCfg: boolean;
+}
+
 async function collectFiles(
   rootDir: string,
   currentDir: string,
-  sourceFiles: string[],
-  configFiles: string[],
+  files: ProjectFile[],
   scannedDirs: Set<string>,
   skipDirs: Set<string>,
 ): Promise<void> {
@@ -108,8 +113,7 @@ async function collectFiles(
       await collectFiles(
         rootDir,
         path.resolve(currentDir, entry.name),
-        sourceFiles,
-        configFiles,
+        files,
         scannedDirs,
         skipDirs,
       );
@@ -120,12 +124,8 @@ async function collectFiles(
       const isSrc = SOURCE_EXTENSIONS.has(ext) || SFC_EXTENSIONS.has(ext);
       const isCfg = isConfigFile(rel);
 
-      if (isSrc) {
-        sourceFiles.push(fullPath);
-        hasScannedFileInDir = true;
-      }
-      if (isCfg) {
-        configFiles.push(fullPath);
+      if (isSrc || isCfg) {
+        files.push({ path: fullPath, isSrc, isCfg });
         hasScannedFileInDir = true;
       }
     }
@@ -150,11 +150,7 @@ function blankOutsideScriptBlocks(content: string): string {
   return chars.join('');
 }
 
-function scanSourceContent(
-  relFile: string,
-  content: string,
-  packageName: string,
-): UsageHit[] {
+function scanSourceContent(relFile: string, content: string): UsageHit[] {
   const hits: UsageHit[] = [];
   const lines = content.split(/\r?\n/);
 
@@ -167,19 +163,13 @@ function scanSourceContent(
     const lineNum = i + 1;
 
     for (const match of line.matchAll(staticImportRe)) {
-      if (matchesPackageSpecifier(match[1], packageName)) {
-        hits.push({ file: relFile, line: lineNum, kind: 'import', specifier: match[1] });
-      }
+      hits.push({ file: relFile, line: lineNum, kind: 'import', specifier: match[1] });
     }
     for (const match of line.matchAll(requireRe)) {
-      if (matchesPackageSpecifier(match[1], packageName)) {
-        hits.push({ file: relFile, line: lineNum, kind: 'require', specifier: match[1] });
-      }
+      hits.push({ file: relFile, line: lineNum, kind: 'require', specifier: match[1] });
     }
     for (const match of line.matchAll(dynamicImportRe)) {
-      if (matchesPackageSpecifier(match[1], packageName)) {
-        hits.push({ file: relFile, line: lineNum, kind: 'dynamic-import', specifier: match[1] });
-      }
+      hits.push({ file: relFile, line: lineNum, kind: 'dynamic-import', specifier: match[1] });
     }
   }
 
@@ -188,12 +178,11 @@ function scanSourceContent(
 
 function scanConfigContent(
   relFile: string,
-  content: string,
+  lines: string[],
   packageName: string,
   existingHitLines: Set<number>,
 ): UsageHit[] {
   const hits: UsageHit[] = [];
-  const lines = content.split(/\r?\n/);
   const escaped = escapeRegExp(packageName);
   const quotedRe = new RegExp(`['"\`](${escaped}(?:/[^'"\`]*)?)['"\`]`);
   const unquotedRe = new RegExp(`(?:^|[\\s:'"\`/,])(${escaped})(?:$|[\\s:'"\`/,])`);
@@ -258,22 +247,19 @@ function containsPackageString(value: unknown, packageName: string): boolean {
   return false;
 }
 
-async function scanPackageJson(cwd: string, packageName: string): Promise<UsageHit[]> {
-  const pkgPath = path.resolve(cwd, 'package.json');
-  let pkgRaw: string;
+async function readPackageJson(cwd: string): Promise<Record<string, unknown>> {
   try {
-    pkgRaw = await readFile(pkgPath, 'utf8');
+    return JSON.parse(await readFile(path.resolve(cwd, 'package.json'), 'utf8'));
   } catch {
-    return [];
+    return {};
   }
+}
 
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(pkgRaw) as Record<string, unknown>;
-  } catch {
-    return [];
-  }
-
+async function scanPackageJson(
+  cwd: string,
+  parsed: Record<string, unknown>,
+  packageName: string,
+): Promise<UsageHit[]> {
   const hits: UsageHit[] = [];
   const scripts = parsed.scripts as Record<string, unknown> | undefined;
   if (scripts && typeof scripts === 'object') {
@@ -313,57 +299,63 @@ async function scanPackageJson(cwd: string, packageName: string): Promise<UsageH
  * Scan project source files, config files, and `package.json` scripts for references to `packageName`.
  */
 export async function analyzeUsage(cwd: string, packageName: string): Promise<UsageAnalysis> {
-  const sourceFiles: string[] = [];
-  const configFiles: string[] = [];
+  const results = await analyzeUsageForPackages(cwd, [packageName]);
+  return results.get(packageName)!;
+}
+
+/** Read each project file once and keep each package's source and config matches separate. */
+export async function analyzeUsageForPackages(
+  cwd: string,
+  packageNames: string[],
+): Promise<Map<string, UsageAnalysis>> {
+  const results = new Map<string, UsageAnalysis>();
+  if (packageNames.length === 0) return results;
+
+  const files: ProjectFile[] = [];
   const scannedDirsSet = new Set<string>();
   const skipDirs = await loadSkipDirs(cwd);
+  await collectFiles(cwd, cwd, files, scannedDirsSet, skipDirs);
 
-  await collectFiles(cwd, cwd, sourceFiles, configFiles, scannedDirsSet, skipDirs);
+  const matches = new Map<string, { source: UsageHit[]; config: UsageHit[] }>();
+  for (const name of packageNames) {
+    matches.set(name, { source: [], config: [] });
+  }
 
-  const hits: UsageHit[] = [];
-  const hitLinesByFile = new Map<string, Set<number>>();
-
-  for (const file of sourceFiles) {
+  for (const file of files) {
+    let raw: string;
     try {
-      const rawContent = await readFile(file, 'utf8');
-      const content = SFC_EXTENSIONS.has(path.extname(file).toLowerCase())
-        ? blankOutsideScriptBlocks(rawContent)
-        : rawContent;
-      const rel = path.relative(cwd, file).replace(/\\/g, '/');
-      const fileHits = scanSourceContent(rel, content, packageName);
-      hits.push(...fileHits);
-      if (fileHits.length > 0) {
-        hitLinesByFile.set(rel, new Set(fileHits.map((h) => h.line)));
+      raw = await readFile(file.path, 'utf8');
+    } catch {
+      continue;
+    }
+
+    const rel = path.relative(cwd, file.path).replace(/\\/g, '/');
+    const content = SFC_EXTENSIONS.has(path.extname(file.path)) ? blankOutsideScriptBlocks(raw) : raw;
+    const imports = file.isSrc ? scanSourceContent(rel, content) : [];
+    const configLines = file.isCfg ? raw.split(/\r?\n/) : undefined;
+    for (const [name, hits] of matches) {
+      const fileHits = imports.filter((hit) => matchesPackageSpecifier(hit.specifier, name));
+      hits.source.push(...fileHits);
+      if (configLines) {
+        const existing = new Set(fileHits.map((hit) => hit.line));
+        hits.config.push(...scanConfigContent(rel, configLines, name, existing));
       }
-    } catch {
-      // Ignore unreadable files
     }
   }
 
-  for (const file of configFiles) {
-    try {
-      const content = await readFile(file, 'utf8');
-      const rel = path.relative(cwd, file).replace(/\\/g, '/');
-      const existing = hitLinesByFile.get(rel) ?? new Set<number>();
-      hits.push(...scanConfigContent(rel, content, packageName, existing));
-    } catch {
-      // Ignore unreadable files
-    }
+  const manifest = await readPackageJson(cwd);
+  const scannedFiles = files.filter((file) => file.isSrc).length;
+  const scannedDirs = [...scannedDirsSet].sort();
+  for (const [name, { source, config }] of matches) {
+    const pkgHits = await scanPackageJson(cwd, manifest, name);
+    results.set(name, {
+      isUsedInSource: source.length > 0,
+      isUsedInScripts: pkgHits.some((hit) => hit.kind === 'script'),
+      isUsedInConfig: config.length > 0 || pkgHits.some((hit) => hit.kind === 'config'),
+      hits: [...source, ...config, ...pkgHits],
+      scannedFiles,
+      scannedDirs,
+    });
   }
-
-  const pkgHits = await scanPackageJson(cwd, packageName);
-  hits.push(...pkgHits);
-
-  const isUsedInSource = hits.some((h) => h.kind === 'import' || h.kind === 'require' || h.kind === 'dynamic-import');
-  const isUsedInScripts = hits.some((h) => h.kind === 'script');
-  const isUsedInConfig = hits.some((h) => h.kind === 'config');
-
-  return {
-    isUsedInSource,
-    isUsedInScripts,
-    isUsedInConfig,
-    hits,
-    scannedFiles: sourceFiles.length,
-    scannedDirs: [...scannedDirsSet].sort(),
-  };
+  return results;
 }
