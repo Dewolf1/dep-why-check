@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,11 +7,14 @@ import { HELP_TEXT, runCli } from '../src/cli.js';
 import { formatTerminal } from '../src/formatters/terminal.js';
 import { inspectPackage } from '../src/index.js';
 
+vi.mock('node:fs/promises', { spy: true });
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixtureDir = path.join(__dirname, 'fixtures', 'express-app');
 const tempDirs: string[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (tempDirs.length > 0) {
     await rm(tempDirs.pop()!, { recursive: true, force: true });
   }
@@ -25,13 +28,13 @@ describe('CLI', () => {
     expect(logSpy).toHaveBeenCalledTimes(1);
     expect(logSpy.mock.calls[0][0]).toBe(HELP_TEXT);
     expect(logSpy.mock.calls[0][0]).toMatchInlineSnapshot(`
-      "Usage: depwhy <package> [options]
-             npx depwhy <package> [options]
+      "Usage: depwhy <package> [package...] [options]
+             npx depwhy <package> [package...] [options]
 
-      Explain why a package is in your JS project's dependency tree, in plain English.
+      Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
       Options:
-        --json         Output machine-readable JSON
+        --json         Output one JSON object or an array for multiple packages
         --offline      Skip npm registry and OSV vulnerability lookups
         --no-color     Disable ANSI colors in terminal output
         --verbose      Show full Checked / Not checked breakdown
@@ -43,7 +46,7 @@ describe('CLI', () => {
       Examples:
         depwhy lodash
         depwhy debug --offline
-        npx depwhy chalk --json"
+        npx depwhy chalk debug ms --json"
     `);
     logSpy.mockRestore();
   });
@@ -58,6 +61,61 @@ describe('CLI', () => {
     expect(parsed.graph.instances.length).toBeGreaterThanOrEqual(2);
     expect(parsed.registry.skippedReason).toBe('offline mode');
     logSpy.mockRestore();
+  });
+
+  it('reports packages in argument order as one JSON array with a shared project scan', async () => {
+    const read = vi.mocked(readFile).mockClear();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = await runCli(['ms', 'express', '--cwd', fixtureDir, '--offline', '--json', '--all-paths']);
+
+    expect(code).toBe(0);
+    expect(log).toHaveBeenCalledTimes(1);
+    const reports = JSON.parse(log.mock.calls[0][0]);
+    expect(reports).toMatchObject([
+      { packageName: 'ms', usage: { isUsedInSource: false } },
+      { packageName: 'express', usage: { isUsedInSource: true } },
+    ]);
+    for (const report of reports) {
+      expect(report.graph.instances[0].allChains).toBeDefined();
+      expect(report.registry.skippedReason).toBe('offline mode');
+    }
+    for (const file of ['package-lock.json', 'src/index.js']) {
+      expect(read.mock.calls.filter(([name]) => name === path.join(fixtureDir, file))).toHaveLength(1);
+    }
+  });
+
+  it('prints every terminal report and exits with code 1 if any package is missing', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = await runCli([
+      'express', 'nonexistent-pkg', 'ms', '--cwd', fixtureDir, '--offline', '--no-color', '--verbose',
+    ]);
+
+    expect(code).toBe(1);
+    const output = log.mock.calls.map(([text]) => text).join('\n');
+    expect(output.match(/^depwhy \S+/gm)).toEqual(['depwhy express', 'depwhy nonexistent-pkg', 'depwhy ms']);
+    expect(output).toContain('not in your lockfile');
+    expect(output.match(/Checked \/ Not checked/g)).toHaveLength(2);
+  });
+
+  it('keeps script, config and import matches separate in a shared scan', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'depwhy-multi-'));
+    tempDirs.push(dir);
+    await cp(path.join(fixtureDir, 'package-lock.json'), path.join(dir, 'package-lock.json'));
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify({ scripts: { clean: 'rimraf dist' } }));
+    const config = path.join(dir, 'app.config.ts');
+    await writeFile(config, "import debounce from 'lodash/debounce'; const plugin = 'express';\n");
+
+    const read = vi.mocked(readFile).mockClear();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = await runCli(['lodash', 'express', 'rimraf', '--cwd', dir, '--offline', '--json']);
+
+    expect(code).toBe(0);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject([
+      { usage: { hits: [{ kind: 'import', specifier: 'lodash/debounce' }] } },
+      { usage: { hits: [{ kind: 'config', specifier: 'express' }] } },
+      { usage: { hits: [{ kind: 'script', specifier: 'scripts.clean' }] } },
+    ]);
+    expect(read.mock.calls.filter(([name]) => name === config)).toHaveLength(1);
   });
 
   it('renders "registry check skipped: <reason>" when network fails', async () => {

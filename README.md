@@ -22,7 +22,7 @@ When a security scanner, bundle audit, or `node_modules` check flags a package y
 Run directly with `npx`:
 
 ```bash
-npx depwhy <package>
+npx depwhy <package> [package...]
 ```
 
 Or install globally:
@@ -31,6 +31,16 @@ Or install globally:
 npm install -g depwhy
 depwhy lodash
 ```
+
+To inspect several packages with one lockfile read and one source scan, list their names together:
+
+```bash
+depwhy lodash express ms
+depwhy lodash express ms --json
+```
+
+Reports follow the order of the arguments.
+If any package is missing from the lockfile, `depwhy` still reports all requested packages and exits with code 1.
 
 ### Example Output
 
@@ -70,7 +80,7 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 
 | Option | Description |
 | :--- | :--- |
-| `--json` | Output machine-readable JSON (`PackageReport`) |
+| `--json` | Output a `PackageReport` object for one package or an array of reports for multiple packages |
 | `--offline` | Skip npm registry and OSV vulnerability lookups |
 | `--no-color` | Disable ANSI colors in terminal output (also respects `NO_COLOR`) |
 | `--verbose` | Show full `Checked / Not checked` breakdown, affected dependency names, and scanned directories |

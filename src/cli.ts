@@ -6,15 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatJson } from './formatters/json.js';
 import { formatTerminal } from './formatters/terminal.js';
-import { inspectPackage } from './index.js';
+import { inspectPackages } from './index.js';
 
-export const HELP_TEXT = `Usage: depwhy <package> [options]
-       npx depwhy <package> [options]
+export const HELP_TEXT = `Usage: depwhy <package> [package...] [options]
+       npx depwhy <package> [package...] [options]
 
-Explain why a package is in your JS project's dependency tree, in plain English.
+Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
 Options:
-  --json         Output machine-readable JSON
+  --json         Output one JSON object or an array for multiple packages
   --offline      Skip npm registry and OSV vulnerability lookups
   --no-color     Disable ANSI colors in terminal output
   --verbose      Show full Checked / Not checked breakdown
@@ -26,7 +26,7 @@ Options:
 Examples:
   depwhy lodash
   depwhy debug --offline
-  npx depwhy chalk --json`;
+  npx depwhy chalk debug ms --json`;
 
 async function getVersion(): Promise<string> {
   try {
@@ -75,28 +75,29 @@ export async function runCli(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const packageName = positionals[0];
-  if (!packageName) {
+  if (!positionals.length || positionals.some((name) => !name)) {
     console.error('Error: Please provide a package name.\n');
     console.error(HELP_TEXT);
     return 1;
   }
 
   try {
-    const report = await inspectPackage(packageName, {
+    const reports = await inspectPackages(positionals, {
       cwd: values.cwd,
       offline: values.offline,
       allPaths: values['all-paths'],
     });
 
     if (values.json) {
-      console.log(formatJson(report));
+      console.log(formatJson(reports.length === 1 ? reports[0] : reports));
     } else {
       const color = values['no-color'] ? false : undefined;
-      console.log(formatTerminal(report, { color, verbose: values.verbose }));
+      for (const report of reports) {
+        console.log(formatTerminal(report, { color, verbose: values.verbose }));
+      }
     }
 
-    return report.graph.found ? 0 : 1;
+    return reports.every((report) => report.graph.found) ? 0 : 1;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Error: ${msg}`);

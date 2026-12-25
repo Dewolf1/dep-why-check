@@ -2,10 +2,10 @@ import { getAlternativeSuggestion } from './analyzers/alternatives.js';
 import { analyzeGraph } from './analyzers/graph.js';
 import { fetchRegistryInfo, fetchVulnerabilities, type FetchLike } from './analyzers/registry.js';
 import { analyzeSize } from './analyzers/size.js';
-import { analyzeUsage } from './analyzers/usage.js';
+import { analyzeUsageForPackages } from './analyzers/usage.js';
 import { buildVerdict } from './formatters/plain-english.js';
 import { loadLockfile } from './lockfile/index.js';
-import type { PackageReport } from './types.js';
+import type { GraphAnalysis, PackageReport, UsageAnalysis } from './types.js';
 
 export interface InspectOptions {
   cwd?: string;
@@ -22,10 +22,37 @@ export async function inspectPackage(
   packageName: string,
   options: InspectOptions = {},
 ): Promise<PackageReport> {
+  const [report] = await inspectPackages([packageName], options);
+  return report;
+}
+
+/** Inspect one project once and return a report for each name in the requested order. */
+export async function inspectPackages(
+  packageNames: string[],
+  options: InspectOptions = {},
+): Promise<PackageReport[]> {
   const cwd = options.cwd ?? process.cwd();
   const graph = await loadLockfile(cwd);
-  const graphAnalysis = analyzeGraph(graph, packageName, { allPaths: options.allPaths });
+  const analyses = [...new Set(packageNames)].map((name) =>
+    analyzeGraph(graph, name, { allPaths: options.allPaths }),
+  );
+  const found = analyses.filter((analysis) => analysis.found).map((analysis) => analysis.packageName);
+  const usage = analyzeUsageForPackages(cwd, found);
 
+  const reports = new Map<string, PackageReport>();
+  for (const analysis of analyses) {
+    reports.set(analysis.packageName, await buildReport(cwd, analysis, usage, options));
+  }
+  return packageNames.map((name) => reports.get(name)!);
+}
+
+async function buildReport(
+  cwd: string,
+  graphAnalysis: GraphAnalysis,
+  usageByPackage: Promise<Map<string, UsageAnalysis>>,
+  options: InspectOptions,
+): Promise<PackageReport> {
+  const { packageName } = graphAnalysis;
   if (!graphAnalysis.found) {
     const emptyUsage = {
       isUsedInSource: false,
@@ -52,9 +79,9 @@ export async function inspectPackage(
   const uniqueVersions = [...new Set(graphAnalysis.instances.map((i) => i.version))];
   const primaryVersion = uniqueVersions[0];
 
-  const [size, usage, registry, vulnerabilities] = await Promise.all([
+  const [size, usages, registry, vulnerabilities] = await Promise.all([
     analyzeSize(cwd, graphAnalysis.instances),
-    analyzeUsage(cwd, packageName),
+    usageByPackage,
     fetchRegistryInfo(packageName, uniqueVersions, {
       offline: options.offline,
       fetchFn: options.fetchFn,
@@ -65,6 +92,7 @@ export async function inspectPackage(
     }),
   ]);
 
+  const usage = usages.get(packageName)!;
   const alternative = getAlternativeSuggestion(packageName);
   const verdict = buildVerdict(graphAnalysis, usage, registry, vulnerabilities);
 
