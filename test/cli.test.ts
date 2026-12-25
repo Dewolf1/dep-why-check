@@ -299,5 +299,36 @@ describe('CLI', () => {
     expect(rendered).toContain('depwhy ms');
     expect(rendered).toContain('Installed: v2.0.0 (2017-05-16), v2.1.3 (2020-12-08)');
   });
+
+  it('truncates long Required by and What Would Break dependent lists unless --verbose is passed', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'depwhy-many-deps-'));
+    tempDirs.push(tmpDir);
+    const parentNames = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+    const packages: Record<string, { name?: string; version: string; dependencies?: Record<string, string> }> = {
+      '': {
+        name: 'many-deps-app',
+        version: '1.0.0',
+        dependencies: Object.fromEntries(parentNames.map((n) => [n, '1.0.0'])),
+      },
+      'node_modules/target': { version: '1.0.0' },
+    };
+    for (const p of parentNames) {
+      packages[`node_modules/${p}`] = { version: '1.0.0', dependencies: { target: '1.0.0' } };
+    }
+    await writeFile(path.join(tmpDir, 'package.json'), JSON.stringify({ name: 'many-deps-app', version: '1.0.0' }));
+    await writeFile(
+      path.join(tmpDir, 'package-lock.json'),
+      JSON.stringify({ name: 'many-deps-app', version: '1.0.0', lockfileVersion: 3, packages }),
+    );
+
+    const report = await inspectPackage('target', { cwd: tmpDir, offline: true });
+    const compact = formatTerminal(report, { color: false });
+    expect(compact).toContain('p1, p2, p3, p4, p5 (+2 more; --verbose for all)');
+    expect(compact).not.toContain('p7');
+
+    const verbose = formatTerminal(report, { color: false, verbose: true });
+    expect(verbose).toContain('p1, p2, p3, p4, p5, p6, p7');
+    expect(verbose).not.toContain('--verbose for all');
+  });
 });
 
