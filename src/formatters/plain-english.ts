@@ -80,11 +80,17 @@ export function buildVerdict(
   vulnerabilities: VulnerabilityResult,
 ): Verdict {
   const { packageName, rootName, instances, blastRadius } = graph;
+  const lockfileName = {
+    npm: 'package-lock.json',
+    pnpm: 'pnpm-lock.yaml',
+    yarn: 'yarn.lock',
+  }[graph.lockfileType ?? 'npm'];
+  const lockfileTree = `${lockfileName} dependency tree`;
   const explanation: string[] = [];
   const whatWouldBreak: string[] = [];
 
   const checked: string[] = [
-    'package-lock.json dependency tree',
+    lockfileTree,
     usage.scannedFiles > 0
       ? `source files (${usage.scannedFiles} ${usage.scannedFiles === 1 ? 'file' : 'files'})`
       : 'source files (0 found)',
@@ -112,9 +118,9 @@ export function buildVerdict(
     return {
       safeToRemove: 'yes',
       headline: `${packageName} is not in your lockfile.`,
-      explanation: [`No installed instances of ${packageName} were found in package-lock.json.`],
+      explanation: [`No installed instances of ${packageName} were found in ${lockfileName}.`],
       whatWouldBreak: [],
-      checked: ['package-lock.json dependency tree'],
+      checked: [lockfileTree],
       notChecked: [],
     };
   }

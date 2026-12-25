@@ -14,6 +14,7 @@ describe('lockfile + graph analyzer (real fixtures)', () => {
     const graph = await loadLockfile(expressDir);
     const analysis = analyzeGraph(graph, 'debug');
 
+    expect(analysis.lockfileType).toBe('npm');
     expect(analysis.found).toBe(true);
     expect(analysis.instances).toHaveLength(1);
     expect(analysis.instances[0].isDirect).toBe(false);

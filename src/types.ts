@@ -104,6 +104,7 @@ export interface BlastRadius {
 }
 
 export interface GraphAnalysis {
+  lockfileType?: LockfileGraph['lockfileType'];
   packageName: string;
   rootName: string;
   found: boolean;
