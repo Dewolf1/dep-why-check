@@ -10,6 +10,7 @@ import type { GraphAnalysis, PackageReport, UsageAnalysis } from './types.js';
 export interface InspectOptions {
   cwd?: string;
   offline?: boolean;
+  timeoutMs?: number;
   fetchFn?: FetchLike;
   /** Enumerate every simple root-to-package chain (see analyzeGraph). */
   allPaths?: boolean;
@@ -84,10 +85,12 @@ async function buildReport(
     usageByPackage,
     fetchRegistryInfo(packageName, uniqueVersions, {
       offline: options.offline,
+      timeoutMs: options.timeoutMs,
       fetchFn: options.fetchFn,
     }),
     fetchVulnerabilities(packageName, primaryVersion, {
       offline: options.offline,
+      timeoutMs: options.timeoutMs,
       fetchFn: options.fetchFn,
     }),
   ]);

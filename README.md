@@ -87,6 +87,7 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 | `--no-color` | Disable ANSI colors in terminal output (also respects `NO_COLOR`) |
 | `--verbose` | Show full `Checked / Not checked` breakdown, affected dependency names, and scanned directories |
 | `--all-paths` | Show every simple dependency chain to the package, not just the shortest (up to 100 per copy; also in `--json` output as `allChains`) |
+| `--timeout <ms>` | Network timeout in milliseconds for registry/OSV lookups (default: `2500`) |
 | `--cwd <dir>` | Project directory to inspect (defaults to current working directory) |
 | `-h, --help` | Show help message |
 | `-v, --version` | Show version number |
