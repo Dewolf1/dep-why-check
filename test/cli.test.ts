@@ -592,4 +592,57 @@ describe('CLI', () => {
       }
     }
   });
+
+  describe('npm aliases', () => {
+    /** Writes a project and returns the names and versions its inspection asks about. */
+    async function lookUp(packageName: string, packages: Record<string, object>, source = '') {
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'depwhy-alias-'));
+      tempDirs.push(dir);
+      await writeFile(
+        path.join(dir, 'package-lock.json'),
+        JSON.stringify({ name: 'app', version: '1.0.0', lockfileVersion: 3, packages }),
+      );
+      await writeFile(path.join(dir, 'index.js'), source);
+      const registry: string[] = [];
+      const osv: string[] = [];
+      const fetchFn = (async (url: string, init?: RequestInit) => {
+        if (!url.includes('osv.dev')) {
+          registry.push(decodeURIComponent(url.split('/').pop()!));
+          return new Response(JSON.stringify({ 'dist-tags': { latest: '9.9.9' } }));
+        }
+        const query = JSON.parse(String(init?.body)) as { package: { name: string }; version: string };
+        osv.push(`${query.package.name}@${query.version}`);
+        return new Response(JSON.stringify({ vulns: [{ id: `GHSA-${query.package.name}` }] }));
+      }) as unknown as typeof fetch;
+      const report = await inspectPackage(packageName, { cwd: dir, fetchFn });
+      return { report, registry, osv };
+    }
+
+    it('are looked up by their real name and searched for by the alias', async () => {
+      const { report, registry, osv } = await lookUp(
+        'http',
+        {
+          '': { name: 'app', version: '1.0.0', dependencies: { http: 'npm:request@^2.88.0' } },
+          'node_modules/http': { name: 'request', version: '2.88.2' },
+        },
+        "import http from 'http';\n",
+      );
+      expect(registry).toEqual(['request']);
+      expect(osv).toEqual(['request@2.88.2']);
+      expect(report.packageName).toBe('http');
+      expect(report.alternative).toBeDefined();
+      expect(report.usage.isUsedInSource).toBe(true);
+    });
+
+    it('do not hide a real package of the same name', async () => {
+      const { report, osv } = await lookUp('ms', {
+        '': { name: 'app', version: '1.0.0', dependencies: { ms: 'npm:other@^1.0.0', debug: '^4.0.0' } },
+        'node_modules/ms': { name: 'other', version: '1.0.0' },
+        'node_modules/debug': { version: '4.3.4', dependencies: { ms: '2.1.2' } },
+        'node_modules/debug/node_modules/ms': { version: '2.1.2' },
+      });
+      expect(osv.sort()).toEqual(['ms@2.1.2', 'other@1.0.0']);
+      expect(report.vulnerabilities.vulnerabilities.map((v) => v.id).sort()).toEqual(['GHSA-ms', 'GHSA-other']);
+    });
+  });
 });

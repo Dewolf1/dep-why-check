@@ -81,25 +81,35 @@ async function buildReport(
     };
   }
 
-  const uniqueVersions = [...new Set(graphAnalysis.instances.map((i) => i.version))];
+  // The registry and OSV know an aliased package ("my-ms": "npm:ms@2.1.3") by its real name. One name
+  // can stand for two packages: an alias in the root project, and the real package elsewhere.
+  const versionsByRealName = new Map<string, Set<string>>();
+  for (const { name, version } of graphAnalysis.instances) {
+    versionsByRealName.set(name, (versionsByRealName.get(name) ?? new Set()).add(version));
+  }
+  const lookups = [...versionsByRealName].map(([name, versions]) => ({ name, versions: [...versions] }));
+  const lookupOptions = {
+    offline: options.offline,
+    timeoutMs: options.timeoutMs,
+    fetchFn: options.fetchFn,
+  };
 
-  const [size, usages, registry, vulnerabilities] = await Promise.all([
+  const [size, usages, registry, vulnerabilityResults] = await Promise.all([
     analyzeSize(cwd, graphAnalysis.instances),
     usageByPackage,
-    fetchRegistryInfo(packageName, uniqueVersions, {
-      offline: options.offline,
-      timeoutMs: options.timeoutMs,
-      fetchFn: options.fetchFn,
-    }),
-    fetchVulnerabilities(packageName, uniqueVersions, {
-      offline: options.offline,
-      timeoutMs: options.timeoutMs,
-      fetchFn: options.fetchFn,
-    }),
+    fetchRegistryInfo(lookups[0].name, lookups[0].versions, lookupOptions),
+    Promise.all(
+      lookups.map(({ name, versions }) => fetchVulnerabilities(name, versions, lookupOptions)),
+    ),
   ]);
+  const skippedReason = vulnerabilityResults.find((result) => result.skippedReason)?.skippedReason;
+  const vulnerabilities = {
+    vulnerabilities: vulnerabilityResults.flatMap((result) => result.vulnerabilities),
+    ...(skippedReason ? { skippedReason } : {}),
+  };
 
   const usage = usages.get(packageName)!;
-  const alternative = getAlternativeSuggestion(packageName);
+  const alternative = getAlternativeSuggestion(lookups[0].name);
   const verdict = buildVerdict(graphAnalysis, usage, registry, vulnerabilities);
 
   return {
