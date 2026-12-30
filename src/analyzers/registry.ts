@@ -1,3 +1,4 @@
+import { compareSemver } from '../formatters/plain-english.js';
 import type { RegistryInfo, VulnerabilityInfo, VulnerabilityResult } from '../types.js';
 
 export type FetchLike = typeof fetch;
@@ -10,6 +11,14 @@ interface NpmPackument {
   versions?: Record<string, { deprecated?: string }>;
 }
 
+interface OsvAffected {
+  package?: { name?: string; ecosystem?: string };
+  ranges?: Array<{
+    type?: string;
+    events?: Array<{ introduced?: string; fixed?: string }>;
+  }>;
+}
+
 interface OsvResponse {
   vulns?: Array<{
     id: string;
@@ -17,11 +26,7 @@ interface OsvResponse {
     details?: string;
     severity?: Array<{ type: string; score: string }>;
     database_specific?: { severity?: string };
-    affected?: Array<{
-      ranges?: Array<{
-        events?: Array<{ introduced?: string; fixed?: string }>;
-      }>;
-    }>;
+    affected?: OsvAffected[];
     references?: Array<{ type: string; url: string }>;
   }>;
 }
@@ -155,8 +160,14 @@ export async function fetchVulnerabilities(
   results.forEach((result, i) => {
     for (const vulnerability of result.vulnerabilities) {
       const known = byId.get(vulnerability.id);
-      if (known) known.affectedVersions.push(versions[i]);
-      else byId.set(vulnerability.id, { ...vulnerability, affectedVersions: [versions[i]] });
+      if (known) {
+        known.affectedVersions.push(versions[i]);
+        // Only the highest of the fixes covers every installed version.
+        const { fixedVersion } = vulnerability;
+        if (fixedVersion && (!known.fixedVersion || compareSemver(fixedVersion, known.fixedVersion) > 0)) {
+          known.fixedVersion = fixedVersion;
+        }
+      } else byId.set(vulnerability.id, { ...vulnerability, affectedVersions: [versions[i]] });
     }
   });
 
@@ -166,6 +177,26 @@ export async function fetchVulnerabilities(
     skippedReason += ` for ${failed.map((version) => `v${version}`).join(', ')}`;
   }
   return { vulnerabilities: [...byId.values()], ...(skippedReason ? { skippedReason } : {}) };
+}
+
+/**
+ * The first release after `installedVersion` that fixes the advisory. An advisory can list a fix per
+ * release branch, fixes of other packages, and `GIT` ranges, whose events are commit hashes.
+ */
+function findFixedVersion(
+  affected: OsvAffected[],
+  packageName: string,
+  installedVersion: string,
+): string | undefined {
+  const ranges = affected
+    .filter(({ package: pkg }) => !pkg || (pkg.name === packageName && (pkg.ecosystem ?? 'npm') === 'npm'))
+    .flatMap((entry) => entry.ranges ?? []);
+  const semver = ranges.filter((range) => range.type === 'SEMVER');
+  return (semver.length > 0 ? semver : ranges.filter((range) => range.type !== 'GIT'))
+    .flatMap((range) => range.events ?? [])
+    .flatMap((event) => event.fixed ?? [])
+    .filter((fixed) => compareSemver(fixed, installedVersion) > 0)
+    .sort(compareSemver)[0];
 }
 
 async function queryOsv(
@@ -196,10 +227,7 @@ async function queryOsv(
       const severity =
         v.database_specific?.severity ??
         v.severity?.[0]?.score;
-      const fixedVersion = v.affected
-        ?.flatMap((a) => a.ranges ?? [])
-        .flatMap((r) => r.events ?? [])
-        .find((e) => e.fixed)?.fixed;
+      const fixedVersion = findFixedVersion(v.affected ?? [], packageName, installedVersion);
       const advisoryUrl =
         v.references?.find((r) => r.type === 'ADVISORY')?.url ??
         v.references?.[0]?.url ??

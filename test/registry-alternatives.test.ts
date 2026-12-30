@@ -121,6 +121,52 @@ describe('registry and OSV lookups', () => {
     ]);
   });
 
+  describe('fixed version', () => {
+    const range = (type: string | undefined, ...fixes: string[]) => ({
+      type,
+      events: fixes.flatMap((fixed) => [{ introduced: '0' }, { fixed }]),
+    });
+    async function fixedFor(versions: string | string[], affected: object[]) {
+      const vulns = [{ id: 'GHSA-fix', affected }];
+      const asked = Array.isArray(versions) ? versions : [versions];
+      const { fetchFn } = osvFetch(Object.fromEntries(asked.map((version) => [version, vulns])));
+      const osv = await fetchVulnerabilities('ms', versions, { fetchFn });
+      return osv.vulnerabilities[0].fixedVersion;
+    }
+    const npm = { name: 'ms', ecosystem: 'npm' };
+
+    it('is an npm version, not the commit hash of a GIT range', async () => {
+      const git = range('GIT', 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678');
+      expect(await fixedFor('2.0.5', [{ package: npm, ranges: [git, range('SEMVER', '2.1.3')] }])).toBe('2.1.3');
+      expect(await fixedFor('2.0.5', [{ package: npm, ranges: [git] }])).toBeUndefined();
+    });
+
+    it('comes from the release branch that is installed', async () => {
+      const branches = [
+        { package: npm, ranges: [range('SEMVER', '1.2.5')] },
+        { package: npm, ranges: [range('SEMVER', '3.0.1', '2.1.3')] },
+      ];
+      expect(await fixedFor('1.0.0', branches)).toBe('1.2.5');
+      expect(await fixedFor('2.0.5', branches)).toBe('2.1.3');
+      expect(await fixedFor('2.1.3-beta.1', branches)).toBe('2.1.3');
+      expect(await fixedFor('4.0.0', branches)).toBeUndefined();
+      // One entry covers all installed versions, so it names the fix that works for each of them.
+      expect(await fixedFor(['1.0.0', '2.0.5'], branches)).toBe('2.1.3');
+      expect(await fixedFor(['2.0.5', '1.0.0'], branches)).toBe('2.1.3');
+    });
+
+    it('ignores the fixes of other packages', async () => {
+      expect(
+        await fixedFor('2.0.5', [
+          { package: { name: 'other', ecosystem: 'npm' }, ranges: [range('SEMVER', '2.0.6')] },
+          { package: { name: 'ms', ecosystem: 'PyPI' }, ranges: [range('ECOSYSTEM', '2.0.7')] },
+          { package: npm, ranges: [range('SEMVER', '2.1.3')] },
+        ]),
+      ).toBe('2.1.3');
+      expect(await fixedFor('2.0.5', [{ ranges: [range(undefined, '2.1.3')] }])).toBe('2.1.3');
+    });
+  });
+
   it('keeps what OSV found when one version could not be checked, and says which', async () => {
     const { fetchFn } = osvFetch({ '4.17.15': [{ id: 'GHSA-old' }], '4.17.21': new TypeError('fetch failed') });
     const osv = await fetchVulnerabilities('lodash', ['4.17.21', '4.17.15'], { fetchFn });
