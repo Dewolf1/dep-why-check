@@ -20,7 +20,7 @@ Options:
   --no-color       Disable ANSI colors in terminal output
   --verbose        Show full Checked / Not checked breakdown
   --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
-  --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities
+  --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities, or cannot be checked
   --fail-on-unused Exit with code 1 if a direct dependency verdict is LIKELY SAFE
   --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
   --cwd <dir>      Project directory to inspect (default: current directory)
@@ -89,6 +89,11 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  if (values['fail-on-vuln'] && values.offline) {
+    console.error('Error: --fail-on-vuln needs the OSV lookup that --offline skips. Use only one of them.');
+    return 1;
+  }
+
   let timeoutMs: number | undefined;
   if (values.timeout !== undefined) {
     const trimmed = values.timeout.trim();
@@ -123,6 +128,14 @@ export async function runCli(argv: string[]): Promise<number> {
     const hasVuln =
       values['fail-on-vuln'] &&
       reports.some((report) => report.vulnerabilities.vulnerabilities.length > 0);
+    const unchecked = values['fail-on-vuln']
+      ? reports.filter((report) => report.graph.found && report.vulnerabilities.skippedReason)
+      : [];
+    for (const { packageName, vulnerabilities } of unchecked) {
+      console.error(
+        `Error: --fail-on-vuln could not check ${packageName}: ${vulnerabilities.skippedReason}`,
+      );
+    }
     const hasUnusedDirect =
       values['fail-on-unused'] &&
       reports.some(
@@ -131,7 +144,7 @@ export async function runCli(argv: string[]): Promise<number> {
           report.graph.blastRadius.isDirectDependency &&
           report.verdict.safeToRemove === 'yes',
       );
-    return hasMissing || hasVuln || hasUnusedDirect ? 1 : 0;
+    return hasMissing || hasVuln || unchecked.length > 0 || hasUnusedDirect ? 1 : 0;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Error: ${msg}`);

@@ -41,7 +41,7 @@ describe('CLI', () => {
         --no-color       Disable ANSI colors in terminal output
         --verbose        Show full Checked / Not checked breakdown
         --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
-        --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities
+        --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities, or cannot be checked
         --fail-on-unused Exit with code 1 if a direct dependency verdict is LIKELY SAFE
         --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
         --cwd <dir>      Project directory to inspect (default: current directory)
@@ -483,6 +483,44 @@ describe('CLI', () => {
     } finally {
       vi.unstubAllGlobals();
       logSpy.mockRestore();
+    }
+  });
+
+  it('rejects --fail-on-vuln together with --offline', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await runCli(['express', '--cwd', fixtureDir, '--offline', '--fail-on-vuln'])).toBe(1);
+    expect(errorSpy.mock.calls).toEqual([
+      ['Error: --fail-on-vuln needs the OSV lookup that --offline skips. Use only one of them.'],
+    ]);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('exits 1 under --fail-on-vuln when OSV could not be checked', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) =>
+        String(input).includes('osv.dev')
+          ? new Response('', { status: 503 })
+          : new Response(JSON.stringify({ 'dist-tags': { latest: '4.22.3' }, time: {} })),
+      ),
+    );
+    try {
+      const args = ['express', 'ms', '--cwd', fixtureDir, '--json'];
+      expect(await runCli([...args, '--fail-on-vuln'])).toBe(1);
+      expect(errorSpy.mock.calls.flat()).toEqual([
+        'Error: --fail-on-vuln could not check express: OSV error (HTTP 503)',
+        'Error: --fail-on-vuln could not check ms: OSV error (HTTP 503)',
+      ]);
+      expect(JSON.parse(logSpy.mock.calls[0][0] as string)).toHaveLength(2);
+
+      errorSpy.mockClear();
+      expect(await runCli(args)).toBe(0);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
