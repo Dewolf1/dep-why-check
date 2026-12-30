@@ -41,6 +41,15 @@ packages:
     expect(doc.packages['@babel/core@7.24.0'].engines).toEqual(['node>=16', 'npm>=8']);
   });
 
+  it.each([
+    ['/es6_promise/1.2.3', 'es6_promise'],
+    ['/@my_scope/my_pkg/1.2.3_peer@1.0.0', '@my_scope/my_pkg'],
+    ['lodash._reinterpolate@1.2.3', 'lodash._reinterpolate'],
+    ['/@scope/my_pkg@1.2.3(@peer/lib@2.0.0)', '@scope/my_pkg'],
+  ])('preserves underscores in the package name for %s', (key, name) => {
+    expect(parsePnpmPackageKey(key)).toEqual({ name, version: '1.2.3' });
+  });
+
   it('parses v5, v6, and v9 package keys including scoped packages and peer suffixes', () => {
     expect(parsePnpmPackageKey('lodash@4.17.21')).toEqual({ name: 'lodash', version: '4.17.21' });
     expect(parsePnpmPackageKey('/@babel/core@7.24.0(react@18.2.0)')).toEqual({

@@ -311,25 +311,15 @@ export function stripPnpmPeerSuffix(spec: string): string {
  */
 export function parsePnpmPackageKey(key: string): { name: string; version: string } {
   const strippedLeading = key.startsWith('/') ? key.slice(1) : key;
-  const clean = stripPnpmPeerSuffix(strippedLeading);
+  const nameStart = strippedLeading.startsWith('@') ? strippedLeading.indexOf('/') + 1 : 0;
+  const separator = strippedLeading.slice(nameStart).search(/[@/]/);
+  if (separator === -1) return { name: strippedLeading, version: '0.0.0' };
 
-  const atIdx = clean.lastIndexOf('@');
-  if (atIdx > 0) {
-    return {
-      name: clean.slice(0, atIdx),
-      version: clean.slice(atIdx + 1) || '0.0.0',
-    };
-  }
-
-  const slashIdx = clean.lastIndexOf('/');
-  if (slashIdx > 0) {
-    return {
-      name: clean.slice(0, slashIdx),
-      version: clean.slice(slashIdx + 1) || '0.0.0',
-    };
-  }
-
-  return { name: clean, version: '0.0.0' };
+  const versionIdx = nameStart + separator;
+  return {
+    name: strippedLeading.slice(0, versionIdx),
+    version: stripPnpmPeerSuffix(strippedLeading.slice(versionIdx + 1)) || '0.0.0',
+  };
 }
 
 /**
