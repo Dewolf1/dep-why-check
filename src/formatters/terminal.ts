@@ -307,8 +307,12 @@ export function formatTerminal(
         lines.push(`  ${c.dim('–')} Not checked: ${report.verdict.notChecked.join(', ')}`);
       }
     } else {
-      const regNote = report.registry.skippedReason ? ', registry/OSV' : '';
-      const onlineOk = !report.registry.skippedReason ? ', registry/OSV' : '';
+      const checked: string[] = [];
+      const skipped: string[] = [];
+      (report.registry.skippedReason ? skipped : checked).push('registry');
+      (report.vulnerabilities.skippedReason ? skipped : checked).push('OSV');
+      const onlineOk = checked.length ? ', ' + checked.join('/') : '';
+      const regNote = skipped.length ? ', ' + skipped.join('/') : '';
       lines.push(
         c.dim(
           `Checked: lockfile, ${report.usage.scannedFiles} ${fileWord}, scripts, config${onlineOk} · Not checked: dynamic imports, runtime plugins${regNote} (--verbose for details)`,

@@ -185,6 +185,20 @@ describe('CLI', () => {
     logSpy.mockRestore();
   });
 
+  it.each([
+    ['registry', 'OSV'],
+    ['OSV', 'registry'],
+  ])('reports a successful %s lookup separately from a skipped %s lookup', async (checked, skipped) => {
+    const report = await inspectPackage('ms', { cwd: fixtureDir, offline: true });
+    if (checked === 'registry') delete report.registry.skippedReason;
+    else delete report.vulnerabilities.skippedReason;
+
+    const output = formatTerminal(report, { color: false });
+    expect(output).toContain(
+      `scripts, config, ${checked} · Not checked: dynamic imports, runtime plugins, ${skipped} (--verbose`,
+    );
+  });
+
   it('detects lodash when imported, shows on-disk size, pluralizes file(s), and prints Checked/Not checked', async () => {
     const msReport = await inspectPackage('ms', { cwd: fixtureDir, offline: true });
     const msRendered = formatTerminal(msReport, { color: false });
