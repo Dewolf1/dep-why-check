@@ -498,3 +498,46 @@ describe('usage analyzer', () => {
   });
 });
 
+describe('commented-out source usage', () => {
+  it('ignores imports and requires in line and block comments', async () => {
+    const dir = await makeTempProject();
+    await mkdir(path.resolve(dir, 'src'), { recursive: true });
+    await writeFile(
+      path.resolve(dir, 'src', 'index.ts'),
+      [
+        "// import foo from 'lodash';",
+        "/* const x = require('chalk'); */",
+        '/**',
+        " * import bar from 'express';",
+        " * const y = await import('ms');",
+        ' */',
+        'const url = "https://example.com//not-a-comment";',
+        "const tpl = `https://example.com/${'x'}`;",
+        "import baz from 'debug'; // import qux from 'semver';",
+        "const z = require('ms'); /* require('chalk'); */",
+        "const w = /* note */ require('uuid');",
+      ].join('\n'),
+    );
+
+    for (const pkg of ['lodash', 'chalk', 'express', 'semver']) {
+      const usage = await analyzeUsage(dir, pkg);
+      expect(usage.isUsedInSource).toBe(false);
+      expect(usage.hits).toEqual([]);
+    }
+
+    const debugUsage = await analyzeUsage(dir, 'debug');
+    expect(debugUsage.hits.map((h) => ({ line: h.line, kind: h.kind }))).toEqual([
+      { line: 9, kind: 'import' },
+    ]);
+
+    const msUsage = await analyzeUsage(dir, 'ms');
+    expect(msUsage.hits.map((h) => ({ line: h.line, kind: h.kind }))).toEqual([
+      { line: 10, kind: 'require' },
+    ]);
+
+    const uuidUsage = await analyzeUsage(dir, 'uuid');
+    expect(uuidUsage.hits.map((h) => ({ line: h.line, kind: h.kind }))).toEqual([
+      { line: 11, kind: 'require' },
+    ]);
+  });
+});
