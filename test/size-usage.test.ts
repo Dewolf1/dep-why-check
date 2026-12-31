@@ -394,5 +394,84 @@ describe('usage analyzer', () => {
     expect(generatedUsage.isUsedInSource).toBe(false);
     expect(generatedUsage.hits).toEqual([]);
   });
+
+  it('detects multi-line ES imports, re-exports, require, and dynamic imports with accurate line numbers', async () => {
+    const dir = await makeTempProject();
+    await mkdir(path.resolve(dir, 'src'), { recursive: true });
+    await writeFile(
+      path.resolve(dir, 'src', 'multi.ts'),
+      [
+        'import {',
+        '  useState,',
+        '  useEffect,',
+        '} from "react";',
+        '',
+        'export {',
+        '  debounce,',
+        '} from "lodash/debounce";',
+        '',
+        'const pkg = require(',
+        '  "chalk"',
+        ');',
+        '',
+        'const lazy = import(',
+        '  "zod"',
+        ');',
+        '',
+        'const x = "not an import";',
+        'const y = "unrelated";',
+      ].join('\n'),
+    );
+
+    const reactUsage = await analyzeUsage(dir, 'react');
+    expect(reactUsage.isUsedInSource).toBe(true);
+    expect(reactUsage.hits).toEqual([
+      { file: 'src/multi.ts', line: 1, kind: 'import', specifier: 'react' },
+    ]);
+
+    const lodashUsage = await analyzeUsage(dir, 'lodash');
+    expect(lodashUsage.isUsedInSource).toBe(true);
+    expect(lodashUsage.hits).toEqual([
+      { file: 'src/multi.ts', line: 6, kind: 'import', specifier: 'lodash/debounce' },
+    ]);
+
+    const chalkUsage = await analyzeUsage(dir, 'chalk');
+    expect(chalkUsage.isUsedInSource).toBe(true);
+    expect(chalkUsage.hits).toEqual([
+      { file: 'src/multi.ts', line: 10, kind: 'require', specifier: 'chalk' },
+    ]);
+
+    const zodUsage = await analyzeUsage(dir, 'zod');
+    expect(zodUsage.isUsedInSource).toBe(true);
+    expect(zodUsage.hits).toEqual([
+      { file: 'src/multi.ts', line: 14, kind: 'dynamic-import', specifier: 'zod' },
+    ]);
+  });
+
+  it('does not cross newlines outside braces in semicolon-free code or match prose inside exported blocks', async () => {
+    const dir = await makeTempProject();
+    await mkdir(path.resolve(dir, 'src'), { recursive: true });
+    await writeFile(
+      path.resolve(dir, 'src', 'no-semi.ts'),
+      [
+        'export const x = 1',
+        'import { foo } from "react"',
+        '',
+        'export function f() {',
+        '  // copied from "lodash"',
+        '}',
+      ].join('\n'),
+    );
+
+    const reactUsage = await analyzeUsage(dir, 'react');
+    expect(reactUsage.isUsedInSource).toBe(true);
+    expect(reactUsage.hits).toEqual([
+      { file: 'src/no-semi.ts', line: 2, kind: 'import', specifier: 'react' },
+    ]);
+
+    const lodashUsage = await analyzeUsage(dir, 'lodash');
+    expect(lodashUsage.isUsedInSource).toBe(false);
+    expect(lodashUsage.hits).toEqual([]);
+  });
 });
 

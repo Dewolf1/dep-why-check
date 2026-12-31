@@ -159,30 +159,58 @@ function blankOutsideScriptBlocks(content: string): string {
   return chars.join('');
 }
 
+function computeLineStarts(content: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineNumberAt(lineStarts: number[], offset: number): number {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
 function scanSourceContent(relFile: string, content: string): UsageHit[] {
-  const hits: UsageHit[] = [];
-  const lines = content.split(/\r?\n/);
+  const hits: Array<{ offset: number; hit: UsageHit }> = [];
+  const lineStarts = computeLineStarts(content);
 
-  const staticImportRe = /\b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"`]([^'"`]+)['"`]/g;
-  const requireRe = /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
-  const dynamicImportRe = /\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+  const staticImportRe =
+    /\b(?:import|export)\s+(?:(?:[^\r\n'"`;{}]|\{[^{}'"`]*\})*?\s+from\s+)?['"`]([^'"`\r\n]+)['"`]/g;
+  const requireRe = /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
+  const dynamicImportRe = /\bimport\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const lineNum = i + 1;
-
-    for (const match of line.matchAll(staticImportRe)) {
-      hits.push({ file: relFile, line: lineNum, kind: 'import', specifier: match[1] });
-    }
-    for (const match of line.matchAll(requireRe)) {
-      hits.push({ file: relFile, line: lineNum, kind: 'require', specifier: match[1] });
-    }
-    for (const match of line.matchAll(dynamicImportRe)) {
-      hits.push({ file: relFile, line: lineNum, kind: 'dynamic-import', specifier: match[1] });
-    }
+  for (const match of content.matchAll(staticImportRe)) {
+    const offset = match.index ?? 0;
+    hits.push({
+      offset,
+      hit: { file: relFile, line: lineNumberAt(lineStarts, offset), kind: 'import', specifier: match[1] },
+    });
+  }
+  for (const match of content.matchAll(requireRe)) {
+    const offset = match.index ?? 0;
+    hits.push({
+      offset,
+      hit: { file: relFile, line: lineNumberAt(lineStarts, offset), kind: 'require', specifier: match[1] },
+    });
+  }
+  for (const match of content.matchAll(dynamicImportRe)) {
+    const offset = match.index ?? 0;
+    hits.push({
+      offset,
+      hit: { file: relFile, line: lineNumberAt(lineStarts, offset), kind: 'dynamic-import', specifier: match[1] },
+    });
   }
 
-  return hits;
+  hits.sort((a, b) => a.offset - b.offset);
+  return hits.map((entry) => entry.hit);
 }
 
 /** Blank out the comments and trailing commas that tsconfig files allow, keeping every offset. */
