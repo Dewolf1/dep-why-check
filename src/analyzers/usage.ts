@@ -388,8 +388,12 @@ async function scanPackageJson(
   if (scripts && typeof scripts === 'object') {
     const binNames = await getPackageBinNames(cwd, packageName, nodeIds);
     const candidates = [...new Set([packageName, ...binNames])];
+    const localBin = String.raw`(?:(?:\.[\\/])?node_modules[\\/]\.bin[\\/])?`;
+    const names = candidates.map(escapeRegExp).join('|');
+    // A bin alias (or a scoped package's fallback basename) is not a module specifier.
+    const subpath = escapeRegExp(packageName) + '/';
     const pattern = new RegExp(
-      `(?:^|[\\s&|;(])(?:npx\\s+)?(${candidates.map(escapeRegExp).join('|')})(?:$|[\\s&|;)])`,
+      String.raw`(?:^|[\s&|;('"])(?:npx\s+)?(?:${subpath}|${localBin}(?:${names})(?:$|[\s&|;)'"]))`,
     );
 
     for (const [scriptName, scriptCmd] of Object.entries(scripts)) {

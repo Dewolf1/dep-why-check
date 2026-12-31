@@ -109,6 +109,29 @@ describe('usage analyzer', () => {
     expect(eslintUsage.scannedDirs).toEqual(['src']);
   });
 
+  it('detects preloaded subpaths, local bins and quoted script arguments at package boundaries', async () => {
+    const dir = await makeTempProject();
+    const scripts = {
+      start: 'node -r dotenv/config server.js',
+      test: 'mocha -r ts-node/register',
+      lint: './node_modules/.bin/eslint src',
+      dev: 'NODE_OPTIONS="--import tsx" node index.js',
+      clean: "'rimraf' dist",
+      windows: '.\\node_modules\\.bin\\eslint src',
+      unrelated: 'my-dotenv/config && rimraf-extra && tools/eslint && @other/dotenv/config',
+    };
+    await writeFile(path.resolve(dir, 'package.json'), JSON.stringify({ scripts }));
+
+    const scriptsFor = async (name: string) =>
+      (await analyzeUsage(dir, name)).hits.map((hit) => hit.specifier);
+    expect(await scriptsFor('dotenv')).toEqual(['scripts.start']);
+    expect(await scriptsFor('ts-node')).toEqual(['scripts.test']);
+    expect(await scriptsFor('eslint')).toEqual(['scripts.lint', 'scripts.windows']);
+    expect(await scriptsFor('tsx')).toEqual(['scripts.dev']);
+    expect(await scriptsFor('rimraf')).toEqual(['scripts.clean']);
+    expect(await scriptsFor('@other/dotenv')).toEqual(['scripts.unrelated']);
+  });
+
   it('finds the command names of packages that are not in the root node_modules', async () => {
     const dir = await makeTempProject();
     const install = async (folder: string, manifest: object) => {
