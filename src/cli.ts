@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { formatJson } from './formatters/json.js';
+import { formatMarkdown } from './formatters/markdown.js';
 import { formatTerminal } from './formatters/terminal.js';
 import { inspectPackages } from './index.js';
 
@@ -14,7 +15,8 @@ export const HELP_TEXT = `Usage: depwhy <package> [package...] [options]
 Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
 Options:
-  --json           Output one JSON object or an array for multiple packages
+  --format <terminal|json|markdown>  Output format (default: terminal)
+  --json           Alias for --format json (one object or an array for multiple packages)
   --offline        Skip npm registry and OSV vulnerability lookups
   --color          Use ANSI colors even when the output is piped or logged
   --no-color       Disable ANSI colors in terminal output
@@ -30,6 +32,7 @@ Options:
 Examples:
   depwhy lodash
   depwhy debug --offline
+  depwhy lodash --format markdown
   npx depwhy chalk debug ms --json`;
 
 async function getVersion(): Promise<string> {
@@ -50,6 +53,7 @@ export async function runCli(argv: string[]): Promise<number> {
       args: argv,
       allowPositionals: true,
       options: {
+        format: { type: 'string' },
         json: { type: 'boolean', default: false },
         offline: { type: 'boolean', default: false },
         color: { type: 'boolean', default: false },
@@ -94,6 +98,16 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  const format = values.format ?? (values.json ? 'json' : 'terminal');
+  if (format !== 'terminal' && format !== 'json' && format !== 'markdown') {
+    console.error('Error: Invalid --format. Expected terminal, json, or markdown.');
+    return 1;
+  }
+  if (values.json && format !== 'json') {
+    console.error('Error: --json cannot be combined with --format terminal or --format markdown.');
+    return 1;
+  }
+
   let timeoutMs: number | undefined;
   if (values.timeout !== undefined) {
     const trimmed = values.timeout.trim();
@@ -115,8 +129,10 @@ export async function runCli(argv: string[]): Promise<number> {
       allPaths: values['all-paths'],
     });
 
-    if (values.json) {
+    if (format === 'json') {
       console.log(formatJson(reports.length === 1 ? reports[0] : reports));
+    } else if (format === 'markdown') {
+      console.log(reports.map(formatMarkdown).join('\n\n'));
     } else {
       const color = values['no-color'] ? false : values.color || undefined;
       for (const report of reports) {

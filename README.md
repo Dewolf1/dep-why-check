@@ -82,7 +82,8 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 
 | Option | Description |
 | :--- | :--- |
-| `--json` | Output a `PackageReport` object for one package or an array of reports for multiple packages |
+| `--format <terminal\|json\|markdown>` | Choose the output format. Defaults to `terminal`. |
+| `--json` | Alias for `--format json`. Outputs a `PackageReport` object for one package or an array of reports for multiple packages |
 | `--offline` | Skip npm registry and OSV vulnerability lookups |
 | `--color` | Use ANSI colors even when the output is piped or logged (also respects `FORCE_COLOR`; `FORCE_COLOR=0` turns colors off) |
 | `--no-color` | Disable ANSI colors in terminal output (also respects `NO_COLOR`) |
@@ -94,6 +95,20 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 | `--cwd <dir>` | Project directory to inspect (defaults to current working directory) |
 | `-h, --help` | Show help message |
 | `-v, --version` | Show version number |
+
+### Markdown reports
+
+Save a report for a pull request comment or append it to a GitHub Actions job summary.
+
+```bash
+depwhy lodash --format markdown > report.md
+depwhy express ms --format markdown --all-paths >> "$GITHUB_STEP_SUMMARY"
+```
+
+Each package gets a section with installed versions, disk size, removal verdict, dependency chains,
+usage references, OSV advisory links, and a suggested alternative when available.
+With `--offline`, the report marks the OSV check as skipped.
+Use `--json` only on its own or with `--format json` when choosing a format.
 
 ---
 

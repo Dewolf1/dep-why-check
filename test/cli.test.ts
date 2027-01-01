@@ -35,7 +35,8 @@ describe('CLI', () => {
       Explain why one or more packages are in your JS project's dependency tree, in plain English.
 
       Options:
-        --json           Output one JSON object or an array for multiple packages
+        --format <terminal|json|markdown>  Output format (default: terminal)
+        --json           Alias for --format json (one object or an array for multiple packages)
         --offline        Skip npm registry and OSV vulnerability lookups
         --color          Use ANSI colors even when the output is piped or logged
         --no-color       Disable ANSI colors in terminal output
@@ -51,9 +52,78 @@ describe('CLI', () => {
       Examples:
         depwhy lodash
         depwhy debug --offline
+        depwhy lodash --format markdown
         npx depwhy chalk debug ms --json"
     `);
     logSpy.mockRestore();
+  });
+
+  it.each([
+    ['terminal', [], ['express']],
+    ['json', ['--json'], ['express']],
+    ['json', ['--json'], ['express', 'ms']],
+  ] as const)('matches legacy output for --format %s (%s, %s)', async (format, flags, names) => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const args = [...names, '--cwd', fixtureDir, '--offline', '--no-color'];
+    expect(await runCli([...args, ...flags])).toBe(0);
+    const legacy = log.mock.calls.slice();
+    log.mockClear();
+    expect(await runCli([...args, '--format', format])).toBe(0);
+    expect(log.mock.calls).toEqual(legacy);
+  });
+
+  it.each([['--format', 'html'], ['--json', '--format', 'markdown']])(
+    'rejects invalid or conflicting formats (%s %s)',
+    async (...flags) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(await runCli(['express', '--offline', ...flags])).toBe(1);
+      expect(error.mock.calls[0][0]).toMatch(/^Error: (Invalid --format|--json cannot be combined)/);
+    },
+  );
+
+  it('renders Markdown reports in order with usage, alternatives and missing packages', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const code = await runCli([
+      'express', 'lodash', 'missing-pkg', '--cwd', fixtureDir, '--format=markdown', '--offline', '--color',
+    ]);
+    expect(code).toBe(1);
+    const output = log.mock.calls.map(([text]) => text).join('\n');
+    expect(output.match(/^## `[^\n`]+`/gm)).toEqual(['## `express`', '## `lodash`', '## `missing-pkg`']);
+    expect(output).toMatch(/## `express` v4\.\d+\.\d+ · [\d.]+ \w+B/);
+    expect(output).toContain('**DO NOT REMOVE**');
+    expect(output).toContain('```text\nexpress-app@1.0.0 -> express@');
+    expect(output).toContain('`src/index.js:1`');
+    expect(output).toContain('offline mode');
+    expect(output).not.toContain('No known OSV vulnerabilities');
+    expect(output).toContain('Native ES methods or es-toolkit');
+    expect(output).toContain('missing-pkg is not in your lockfile');
+    expect(output).not.toContain('\x1b');
+  });
+
+  it('shows all requested chains and linked OSV findings even when the vulnerability gate fails', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const vulns = [
+      { id: 'GHSA-example', summary: 'Example advisory' },
+      { id: 'GHSA-link', references: [{ type: 'ADVISORY', url: 'https://example.org/a(b)' }] },
+    ];
+    vi.stubGlobal('fetch', async (url: string) =>
+      Response.json(url.includes('osv.dev') ? { vulns } : {}),
+    );
+    try {
+      const code = await runCli([
+        'ms', '--cwd', fixtureDir, '--format', 'markdown', '--all-paths', '--fail-on-vuln',
+      ]);
+      expect(code).toBe(1);
+      const output = log.mock.calls[0][0];
+      expect(output).toContain('[GHSA-example](https://osv.dev/vulnerability/GHSA-example)');
+      expect(output).toContain('[GHSA-link](https://example.org/a%28b%29)');
+      expect(output).toContain('Example advisory');
+      expect(output).toContain('my-ms (alias of ms@2.1.3)');
+      expect(output).toMatch(/send@\S+ -> ms@/);
+      expect(output).toMatch(/body-parser@\S+ -> debug@\S+ -> ms@/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('outputs valid JSON with --json --offline on fixture', async () => {
