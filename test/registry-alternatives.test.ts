@@ -94,6 +94,25 @@ describe('registry and OSV lookups', () => {
     expect(osv.vulnerabilities[0].severity).toBe('HIGH');
   });
 
+  it('identifies a deprecated copy even when the primary version is active', async () => {
+    const fetchFn = async () => Response.json({
+      versions: { '2.0.0': {}, '1.0.0': { deprecated: 'Upgrade to v2' } },
+    });
+    const reg = await fetchRegistryInfo('example', ['2.0.0', '1.0.0', '1.0.0'], { fetchFn });
+    expect(reg.deprecated).toBe('v1.0.0: Upgrade to v2');
+    expect(reg.maintenanceStatus).toBe('deprecated');
+  });
+
+  it('preserves npm messages and labels different advice by version', async () => {
+    const fetchFn = async () => Response.json({
+      versions: { '1.0.0': { deprecated: 'Use v3' }, '2.0.0': { deprecated: 'Use v4' } },
+    });
+    const single = await fetchRegistryInfo('example', '1.0.0', { fetchFn });
+    expect(single.deprecated).toBe('Use v3');
+    const both = await fetchRegistryInfo('example', ['1.0.0', '2.0.0'], { fetchFn });
+    expect(both.deprecated).toBe('v1.0.0: Use v3; v2.0.0: Use v4');
+  });
+
   /** An OSV that knows the given advisories per version, and fails for versions set to an Error. */
   function osvFetch(byVersion: Record<string, object[] | Error>) {
     const asked: string[] = [];

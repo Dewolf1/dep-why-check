@@ -87,7 +87,7 @@ export async function fetchRegistryInfo(
     return { skippedReason: 'offline mode' };
   }
 
-  const versions = Array.isArray(installedVersions) ? installedVersions : [installedVersions];
+  const versions = Array.isArray(installedVersions) ? [...new Set(installedVersions)] : [installedVersions];
   const primaryVersion = versions[0] ?? '0.0.0';
   const fetchFn = options.fetchFn ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -106,15 +106,20 @@ export async function fetchRegistryInfo(
     const data = (await res.json()) as NpmPackument;
     const latestVersion = data['dist-tags']?.latest;
     const versionPublishDates: Record<string, string> = {};
+    const deprecations: string[] = [];
     for (const v of versions) {
       if (data.time?.[v]) {
         versionPublishDates[v] = data.time[v];
+      }
+      const message = data.versions?.[v]?.deprecated;
+      if (message) {
+        deprecations.push(versions.length === 1 ? message : `v${v}: ${message}`);
       }
     }
     const installedPublishDate = versionPublishDates[primaryVersion];
     const latestPublishDate = latestVersion ? data.time?.[latestVersion] : undefined;
     const lastPublishDate = installedPublishDate ?? latestPublishDate ?? data.time?.modified;
-    const deprecated = data.versions?.[primaryVersion]?.deprecated;
+    const deprecated = deprecations.join('; ') || undefined;
     const maintenanceStatus = computeMaintenanceStatus(
       latestPublishDate ?? lastPublishDate,
       deprecated,
