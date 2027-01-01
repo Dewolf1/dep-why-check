@@ -213,6 +213,10 @@ export function buildVerdict(
         `Warning: ${packageName} is a phantom dependency—your source code imports it directly even though it is not listed in package.json.`,
       );
     }
+  } else if (usage.hits.some((h) => h.kind === 'type-import')) {
+    explanation.push(
+      'Referenced only via TypeScript type-only imports (not needed at runtime, but still required for typechecking).',
+    );
   }
 
   if (usage.isUsedInScripts) {

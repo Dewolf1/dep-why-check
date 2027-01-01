@@ -178,17 +178,54 @@ function lineNumberAt(lineStarts: number[], offset: number): number {
   return lo + 1;
 }
 
+function classifyStaticImport(clause: string): 'import' | 'type-import' {
+  const trimmed = clause.trim();
+  // `import type ... from` / `export type ... from` (all bindings type-only).
+  if (/^type(?=[\s{*])/.test(trimmed) && trimmed.slice(4).trim().length > 0) {
+    return 'type-import';
+  }
+  // Inline type specifiers are type-only only when every named specifier is
+  // marked `type`; any runtime specifier keeps the declaration a runtime import.
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return 'import';
+  const inner = trimmed.slice(1, -1).trim();
+  if (!inner) return 'import';
+  const specifiers = inner
+    .split(',')
+    .map((specifier) => specifier.trim())
+    .filter(Boolean);
+  if (
+    specifiers.length > 0 &&
+    specifiers.every((specifier) => /^type\s+(?!as(?:\s|$))/.test(specifier))
+  ) {
+    return 'type-import';
+  }
+  return 'import';
+}
+
 function scanSourceContent(relFile: string, content: string): UsageHit[] {
   const hits: Array<{ offset: number; hit: UsageHit }> = [];
   const source = blankComments(content);
   const lineStarts = computeLineStarts(source);
 
-  const staticImportRe =
-    /\b(?:import|export)\s+(?:(?:[^\r\n'"`;{}]|\{[^{}'"`]*\})*?\s+from\s+)?['"`]([^'"`\r\n]+)['"`]/g;
+  const staticFromRe =
+    /\b(?:import|export)\s+((?:[^\r\n'"`;{}]|\{[^{}'"`]*\})*?)\s+from\s+['"`]([^'"`\r\n]+)['"`]/g;
+  const sideEffectImportRe = /\bimport\s+['"`]([^'"`\r\n]+)['"`]/g;
   const requireRe = /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
   const dynamicImportRe = /\bimport\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
 
-  for (const match of source.matchAll(staticImportRe)) {
+  for (const match of source.matchAll(staticFromRe)) {
+    const offset = match.index ?? 0;
+    hits.push({
+      offset,
+      hit: {
+        file: relFile,
+        line: lineNumberAt(lineStarts, offset),
+        kind: classifyStaticImport(match[1]),
+        specifier: match[2],
+      },
+    });
+  }
+  for (const match of source.matchAll(sideEffectImportRe)) {
     const offset = match.index ?? 0;
     hits.push({
       offset,
@@ -514,7 +551,9 @@ export async function analyzeUsageForPackages(
   for (const [name, { source, config }] of matches) {
     const pkgHits = await scanPackageJson(cwd, manifest, name, packages.get(name) ?? []);
     results.set(name, {
-      isUsedInSource: source.length > 0,
+      isUsedInSource: source.some(
+        (hit) => hit.kind === 'import' || hit.kind === 'require' || hit.kind === 'dynamic-import',
+      ),
       isUsedInScripts: pkgHits.some((hit) => hit.kind === 'script'),
       isUsedInConfig: config.length > 0 || pkgHits.some((hit) => hit.kind === 'config'),
       hits: [...source, ...config, ...pkgHits],

@@ -125,7 +125,7 @@ export interface SizeInfo {
 export interface UsageHit {
   file: string;
   line: number;
-  kind: 'import' | 'require' | 'dynamic-import' | 'script' | 'config';
+  kind: 'import' | 'require' | 'dynamic-import' | 'type-import' | 'script' | 'config';
   specifier: string;
 }
 
