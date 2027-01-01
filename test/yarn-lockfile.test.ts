@@ -234,3 +234,53 @@ describe('yarn.lock Berry (v2+) parser', () => {
     }
   });
 });
+
+describe('Yarn workspace discovery', () => {
+  it.each([
+    { patterns: ['./packages/*/'], included: 'packages/core', excluded: 'packages/team/other' },
+    { patterns: ['packages/core/'], included: 'packages/core', excluded: 'packages/other' },
+    {
+      patterns: ['packages/**'],
+      included: 'packages/team/core',
+      excluded: 'packages/node_modules/other',
+    },
+    {
+      patterns: ['packages/*', '!packages/ignored'],
+      included: 'packages/core',
+      excluded: 'packages/ignored',
+    },
+    {
+      patterns: ['!./packages/ignored/**/', 'packages/**/'],
+      included: 'packages/ignored-sibling/core',
+      excluded: 'packages/ignored/team/other',
+    },
+  ])('resolves workspace chains for $patterns', async ({ patterns, included, excluded }) => {
+    const cwd = await mkdtemp(path.join(os.tmpdir(), 'depwhy-yarn-workspaces-'));
+    try {
+      await writeFile(
+        path.join(cwd, 'package.json'),
+        JSON.stringify({ name: 'root', workspaces: { packages: patterns } }),
+      );
+      await writeFile(path.join(cwd, 'yarn.lock'), '# yarn lockfile v1\n\nms@2.1.3:\n  version "2.1.3"\n');
+      for (const dir of [included, excluded]) {
+        await mkdir(path.join(cwd, dir), { recursive: true });
+        await writeFile(
+          path.join(cwd, dir, 'package.json'),
+          JSON.stringify({ name: path.basename(dir), dependencies: { ms: '2.1.3' } }),
+        );
+      }
+
+      const graph = await loadYarnLockfile(cwd);
+      expect(graph.nodes.has(included)).toBe(true);
+      expect(graph.nodes.has(excluded)).toBe(false);
+      const ms = analyzeGraph(graph, 'ms');
+      expect(ms.instances[0].shortestChain.steps.map((step) => step.name)).toEqual([
+        'root',
+        'core',
+        'ms',
+      ]);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
+});
