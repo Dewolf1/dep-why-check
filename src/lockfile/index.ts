@@ -33,7 +33,7 @@ async function fileExists(filePath: string): Promise<boolean> {
 
 /**
  * Discover and load the project's lockfile.
- * Supports npm (`package-lock.json` v2/v3), pnpm (`pnpm-lock.yaml` v5/v6/v9), and yarn (`yarn.lock` v1 & Berry).
+ * Supports npm (`package-lock.json` v1/v2/v3), pnpm (`pnpm-lock.yaml` v5/v6/v9), and yarn (`yarn.lock` v1 & Berry).
  */
 export async function loadLockfile(cwd: string): Promise<LockfileGraph> {
   if (await fileExists(path.join(cwd, 'package-lock.json'))) {

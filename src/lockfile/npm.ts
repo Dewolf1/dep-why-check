@@ -16,10 +16,23 @@ interface NpmLockPackageEntry {
   peerDependencies?: Record<string, string>;
 }
 
+type NpmManifest = Pick<NpmLockPackageEntry,
+  'name' | 'version' | 'dependencies' | 'devDependencies' | 'optionalDependencies' | 'peerDependencies'
+>;
+
+interface NpmV1Dependency {
+  version?: string;
+  dev?: boolean;
+  optional?: boolean;
+  requires?: Record<string, string>;
+  dependencies?: Record<string, NpmV1Dependency>;
+}
+
 interface NpmLockfileRaw {
   name?: string;
   version?: string;
   lockfileVersion?: number;
+  dependencies?: Record<string, NpmV1Dependency>;
   packages?: Record<string, NpmLockPackageEntry>;
 }
 
@@ -99,12 +112,43 @@ export function resolveNpmDependency(
   return lookup(`node_modules/${depName}`);
 }
 
-/**
- * Parse a `package-lock.json` (v2 or v3) object into a normalized `LockfileGraph`.
- */
+/** In v1, `dependencies` records install locations and `requires` records dependency edges. */
+function flattenV1(
+  raw: NpmLockfileRaw,
+  manifest?: NpmManifest,
+): Record<string, NpmLockPackageEntry> {
+  // Hoisted transitive packages also appear at the top level. Only the manifest identifies direct deps.
+  const packages: Record<string, NpmLockPackageEntry> = {
+    '': {
+      dependencies: manifest?.dependencies,
+      devDependencies: manifest?.devDependencies,
+      optionalDependencies: manifest?.optionalDependencies,
+      peerDependencies: manifest?.peerDependencies,
+    },
+  };
+  function visit(prefix: string, dependencies: Record<string, NpmV1Dependency>) {
+    for (const [name, dep] of Object.entries(dependencies)) {
+      if (!dep || typeof dep !== 'object') continue;
+      const id = `${prefix}node_modules/${name}`;
+      const alias = parseNpmAliasSpec(dep.version);
+      packages[id] = {
+        name: alias?.name,
+        version: alias?.range ?? dep.version,
+        dev: dep.dev,
+        optional: dep.optional,
+        dependencies: dep.requires,
+      };
+      if (dep.dependencies) visit(`${id}/`, dep.dependencies);
+    }
+  }
+  visit('', raw.dependencies ?? {});
+  return packages;
+}
+
+/** Parse a `package-lock.json` (v1, v2 or v3) into a normalized `LockfileGraph`. */
 export function parseNpmLockfile(
   rawLockfile: unknown,
-  rootManifest?: { name?: string; version?: string },
+  rootManifest?: NpmManifest,
 ): LockfileGraph {
   const raw = rawLockfile as NpmLockfileRaw;
   if (!raw || typeof raw !== 'object') {
@@ -112,13 +156,14 @@ export function parseNpmLockfile(
   }
 
   const lockfileVersion = raw.lockfileVersion ?? 0;
-  if (lockfileVersion < 2) {
+  if (lockfileVersion < 1) {
     throw new Error(
-      `Unsupported package-lock.json lockfileVersion (${lockfileVersion}). Only v2 and v3 are supported in this release.`,
+      `Unsupported package-lock.json lockfileVersion (${lockfileVersion}). Expected v1, v2 or v3.`,
     );
   }
 
-  if (!raw.packages || typeof raw.packages !== 'object') {
+  const packages = lockfileVersion === 1 ? flattenV1(raw, rootManifest) : raw.packages;
+  if (!packages || typeof packages !== 'object') {
     throw new Error('Invalid package-lock.json: missing "packages" map.');
   }
 
@@ -127,7 +172,7 @@ export function parseNpmLockfile(
   const linkMap = new Map<string, string>();
   const workspaceNodeIds: string[] = [];
 
-  const rootEntry = raw.packages[''] ?? {};
+  const rootEntry = packages[''] ?? {};
   const rootName = rootEntry.name ?? raw.name ?? rootManifest?.name ?? 'root';
   const rootVersion = rootEntry.version ?? raw.version ?? rootManifest?.version ?? '0.0.0';
 
@@ -140,7 +185,7 @@ export function parseNpmLockfile(
   };
 
   // First pass: collect workspace symlinks and create all real nodes
-  for (const [nodeId, entry] of Object.entries(raw.packages)) {
+  for (const [nodeId, entry] of Object.entries(packages)) {
     if (!entry || typeof entry !== 'object') continue;
 
     if (entry.link) {
@@ -180,7 +225,7 @@ export function parseNpmLockfile(
   }
 
   // Second pass: resolve dependency edges
-  for (const [nodeId, entry] of Object.entries(raw.packages)) {
+  for (const [nodeId, entry] of Object.entries(packages)) {
     const node = nodes.get(nodeId);
     if (!node || !entry || entry.link) continue;
 
@@ -268,19 +313,17 @@ export async function loadNpmLockfile(cwd: string): Promise<LockfileGraph> {
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') {
-      throw new Error(
-        `No package-lock.json found in ${cwd}. Currently only npm lockfiles (v2/v3) are supported.`,
-      );
+      throw new Error(`No package-lock.json found in ${cwd}.`);
     }
     throw err;
   }
 
-  let rootManifest: { name?: string; version?: string } | undefined;
+  let rootManifest: NpmManifest | undefined;
   try {
     const pkgText = await readFile(path.join(cwd, 'package.json'), 'utf8');
-    rootManifest = JSON.parse(pkgText) as { name?: string; version?: string };
+    rootManifest = JSON.parse(pkgText) as NpmManifest;
   } catch {
-    // package.json is optional if lockfile already has root name/version
+    // Without package.json, v1 has no explicit list of direct dependencies.
   }
 
   const parsed = JSON.parse(rawLockText) as unknown;

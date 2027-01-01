@@ -27,7 +27,7 @@ node dist/cli.js ms --cwd test/fixtures/express-app --offline
 
 ## Project Layout
 
-- `src/lockfile/` — Lockfile parsers (`package-lock.json` v2/v3)
+- `src/lockfile/` — Lockfile parsers (`package-lock.json` v1/v2/v3)
 - `src/analyzers/` — Dependency graph, disk size, source/config usage, alternatives, and registry/OSV lookups
 - `src/formatters/` — Plain-English verdict engine, terminal renderer, and JSON output
 - `test/` — Vitest unit and fixture integration tests

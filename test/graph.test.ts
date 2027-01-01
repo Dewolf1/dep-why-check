@@ -105,6 +105,70 @@ describe('lockfile + graph analyzer (real fixtures)', () => {
     expect(analysis.instances).toEqual([]);
   });
 
+  it('resolves hoisted and nested dependencies from an npm v1 tree', () => {
+    const graph = parseNpmLockfile(
+      {
+        name: 'legacy-app',
+        lockfileVersion: 1,
+        requires: true,
+        dependencies: {
+          shared: { version: '1.0.0' },
+          app: { version: '2.0.0', requires: { shared: '^1' } },
+          tool: {
+            version: '3.0.0',
+            dev: true,
+            requires: { '@scope/plugin': '^1' },
+            dependencies: {
+              '@scope/plugin': {
+                version: '1.2.0',
+                dev: true,
+                requires: { shared: '^2' },
+                dependencies: { shared: { version: '2.1.0', dev: true } },
+              },
+            },
+          },
+        },
+      },
+      { dependencies: { app: '^2' }, devDependencies: { tool: '^3' } },
+    );
+
+    expect(graph.lockfileVersion).toBe(1);
+    const { instances } = analyzeGraph(graph, 'shared');
+    expect(instances).toHaveLength(2);
+    const hoisted = instances.find((i) => i.version === '1.0.0')!;
+    expect(hoisted.isDirect).toBe(false);
+    expect(hoisted.shortestChain.steps.map((s) => s.name)).toEqual(['legacy-app', 'app', 'shared']);
+    const nested = instances.find((i) => i.version === '2.1.0')!;
+    expect(nested.nodeId).toBe('node_modules/tool/node_modules/@scope/plugin/node_modules/shared');
+    expect(nested.shortestChain.rootKind).toBe('dev');
+    expect(nested.blastRadius.affectedRootDeps).toEqual(['tool']);
+  });
+
+  it('preserves optional npm v1 aliases and their installed versions', () => {
+    const graph = parseNpmLockfile(
+      { lockfileVersion: 1, dependencies: { timer: { version: 'npm:ms@2.1.3', optional: true } } },
+      { optionalDependencies: { timer: 'npm:ms@^2' } },
+    );
+    expect(analyzeGraph(graph, 'timer').instances[0]).toMatchObject({
+      alias: 'timer',
+      version: '2.1.3',
+      directKind: 'optional',
+    });
+    expect(analyzeGraph(graph, 'ms').found).toBe(true);
+  });
+
+  it('keeps npm v1 edges without guessing direct dependencies when package.json is absent', () => {
+    const graph = parseNpmLockfile({
+      lockfileVersion: 1,
+      dependencies: {
+        parent: { version: '1.0.0', requires: { child: '^2' } },
+        child: { version: '2.0.0' },
+      },
+    });
+    expect(graph.nodes.get('')!.edges).toEqual([]);
+    expect(analyzeGraph(graph, 'child').blastRadius.directDependents).toEqual(['parent']);
+  });
+
   it('breaks ties deterministically (alphabetically) for equal-length paths', () => {
     const graph = parseNpmLockfile({
       name: 'tie-app',
