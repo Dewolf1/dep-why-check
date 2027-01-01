@@ -180,28 +180,29 @@ function lineNumberAt(lineStarts: number[], offset: number): number {
 
 function scanSourceContent(relFile: string, content: string): UsageHit[] {
   const hits: Array<{ offset: number; hit: UsageHit }> = [];
-  const lineStarts = computeLineStarts(content);
+  const source = blankComments(content);
+  const lineStarts = computeLineStarts(source);
 
   const staticImportRe =
     /\b(?:import|export)\s+(?:(?:[^\r\n'"`;{}]|\{[^{}'"`]*\})*?\s+from\s+)?['"`]([^'"`\r\n]+)['"`]/g;
   const requireRe = /\brequire(?:\.resolve)?\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
   const dynamicImportRe = /\bimport\s*\(\s*['"`]([^'"`\r\n]+)['"`]\s*\)/g;
 
-  for (const match of content.matchAll(staticImportRe)) {
+  for (const match of source.matchAll(staticImportRe)) {
     const offset = match.index ?? 0;
     hits.push({
       offset,
       hit: { file: relFile, line: lineNumberAt(lineStarts, offset), kind: 'import', specifier: match[1] },
     });
   }
-  for (const match of content.matchAll(requireRe)) {
+  for (const match of source.matchAll(requireRe)) {
     const offset = match.index ?? 0;
     hits.push({
       offset,
       hit: { file: relFile, line: lineNumberAt(lineStarts, offset), kind: 'require', specifier: match[1] },
     });
   }
-  for (const match of content.matchAll(dynamicImportRe)) {
+  for (const match of source.matchAll(dynamicImportRe)) {
     const offset = match.index ?? 0;
     hits.push({
       offset,
@@ -522,4 +523,13 @@ export async function analyzeUsageForPackages(
     });
   }
   return results;
+}
+
+/** Blank out line and block comments in JS/TS source, keeping string/template literals and every offset. */
+function blankComments(content: string): string {
+  const blank = (text: string) => text.replace(/[^\r\n]/g, ' ');
+  return content.replace(
+    /'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
+    (match) => (match.startsWith('/') ? blank(match) : match),
+  );
 }
