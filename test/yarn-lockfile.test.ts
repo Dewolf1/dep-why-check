@@ -30,6 +30,17 @@ describe('yarn.lock header and descriptor helpers', () => {
 });
 
 describe('yarn.lock v1 parser', () => {
+  it('traces a dev dependency declared only in a workspace manifest', () => {
+    const graph = parseYarnLockfile(
+      '# yarn lockfile v1\n\nvitest@^3.0.0:\n  version "3.0.0"\n',
+      { name: 'app' },
+      { 'packages/core': { name: '@ws/core', devDependencies: { vitest: '^3.0.0' } } },
+    );
+    const vitest = analyzeGraph(graph, 'vitest').instances[0];
+    expect(vitest.shortestChain.steps.map((step) => step.name)).toEqual(['app', '@ws/core', 'vitest']);
+    expect(vitest.shortestChain.steps.at(-1)?.kind).toBe('dev');
+  });
+
   it('parses Yarn Classic v1 transitive chains, dev/optional/peer kinds, and npm aliases', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'depwhy-yarn-v1-'));
     try {
@@ -143,8 +154,10 @@ describe('yarn.lock Berry (v2+) parser', () => {
         JSON.stringify({
           name: '@ws/core',
           version: '0.2.0',
+          devDependencies: { typescript: '^5.0.0', express: '^4.21.0' },
           dependencies: {
             express: '^4.21.0',
+            fsevents: '^2.3.3',
           },
         }),
         'utf8',
@@ -160,6 +173,15 @@ describe('yarn.lock Berry (v2+) parser', () => {
   resolution: "@ws/core@workspace:packages/core"
   dependencies:
     express: "npm:^4.21.0"
+    typescript: "npm:^5.0.0"
+    fsevents: "npm:^2.3.3"
+  dependenciesMeta:
+    fsevents:
+      optional: true
+
+"typescript@npm:^5.0.0":
+  version: 5.0.0
+  resolution: "typescript@npm:5.0.0"
 
 "berry-monorepo@workspace:.":
   version: 0.0.0-use.local
@@ -201,6 +223,9 @@ describe('yarn.lock Berry (v2+) parser', () => {
       const graph = await loadLockfile(tmpDir);
       expect(graph.lockfileType).toBe('yarn');
       expect(graph.lockfileVersion).toBe(8);
+      const typescript = analyzeGraph(graph, 'typescript').instances[0];
+      expect(typescript.shortestChain.steps.at(-1)?.kind).toBe('dev');
+      expect(analyzeGraph(graph, 'express').instances[0].shortestChain.steps.at(-1)?.kind).toBe('prod');
 
       const ms = analyzeGraph(graph, 'ms');
       expect(ms.found).toBe(true);

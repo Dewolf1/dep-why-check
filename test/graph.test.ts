@@ -97,6 +97,23 @@ describe('lockfile + graph analyzer (real fixtures)', () => {
     expect(core.blastRadius.directDependents).toContain('@ws/cli');
   });
 
+  it('traces workspace dev dependencies but ignores those of installed packages', () => {
+    const graph = parseNpmLockfile({
+      name: 'app',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'app' },
+        'packages/core': { name: '@ws/core', devDependencies: { vitest: '^3.0.0' } },
+        'node_modules/vitest': { version: '3.0.0', devDependencies: { typescript: '^5.0.0' } },
+        'node_modules/typescript': { version: '5.0.0' },
+      },
+    });
+    const vitest = analyzeGraph(graph, 'vitest').instances[0];
+    expect(vitest.shortestChain.steps.map((step) => step.name)).toEqual(['app', '@ws/core', 'vitest']);
+    expect(vitest.shortestChain.steps.at(-1)?.kind).toBe('dev');
+    expect(graph.nodes.get('node_modules/vitest')?.edges).toEqual([]);
+  });
+
   it('returns clear not-found result when package is not in lockfile', async () => {
     const graph = await loadLockfile(expressDir);
     const analysis = analyzeGraph(graph, 'nonexistent-pkg');
