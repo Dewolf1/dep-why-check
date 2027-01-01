@@ -230,6 +230,44 @@ describe('usage analyzer', () => {
     expect(workflowCfg.hits[0].file).toBe('.github/workflows/ci.yml');
   });
 
+  it.each(['vite.config.ts', '.eslintrc.js'])('ignores line and block comments in %s', async (file) => {
+    const dir = await makeTempProject();
+    await writeFile(
+      path.resolve(dir, file),
+      [
+        "// require('old-plugin')",
+        '/* plugins: ["old-plugin"]',
+        "   'old-plugin' */",
+        "export default { url: 'https://example.org', plugins: ['active-plugin'] }; // 'old-plugin'",
+        'const paths = [`src/**/index.ts`, "active-plugin/subpath"];',
+      ].join('\r\n'),
+    );
+
+    expect((await analyzeUsage(dir, 'old-plugin')).hits).toEqual([]);
+    expect((await analyzeUsage(dir, 'active-plugin')).hits).toEqual([
+      { file, line: 4, kind: 'config', specifier: 'active-plugin' },
+      { file, line: 5, kind: 'config', specifier: 'active-plugin/subpath' },
+    ]);
+  });
+
+  it.each([
+    ['.github/workflows/ci.yml', 'run: echo "build #1" && npx rimraf dist # lodash'],
+    ['.husky/pre-commit', "echo 'build #1' && npx rimraf dist # lodash"],
+    ['build.config.sh', 'echo https://example.org/#docs && npx "rimraf" # "lodash"'],
+    ['.prettierrc.yml', 'plugins: [rimraf] # lodash'],
+    ['Dockerfile', 'RUN npx rimraf dist'],
+  ])('ignores hash comments but keeps active references in %s', async (file, command) => {
+    const dir = await makeTempProject();
+    const target = path.resolve(dir, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, `  # previously used lodash\n# "lodash"\n${command}\n`);
+
+    expect((await analyzeUsage(dir, 'lodash')).hits).toEqual([]);
+    expect((await analyzeUsage(dir, 'rimraf')).hits).toEqual([
+      { file, line: 3, kind: 'config', specifier: 'rimraf' },
+    ]);
+  });
+
   it('detects shared configs, plugins and types in tsconfig files', async () => {
     const dir = await makeTempProject();
     await writeFile(

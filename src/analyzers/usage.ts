@@ -202,9 +202,8 @@ function classifyStaticImport(clause: string): 'import' | 'type-import' {
   return 'import';
 }
 
-function scanSourceContent(relFile: string, content: string): UsageHit[] {
+function scanSourceContent(relFile: string, source: string): UsageHit[] {
   const hits: Array<{ offset: number; hit: UsageHit }> = [];
-  const source = blankComments(content);
   const lineStarts = computeLineStarts(source);
 
   const staticFromRe =
@@ -305,6 +304,24 @@ function scanTsconfigContent(relFile: string, rawLines: string[], packageName: s
     kind: 'config',
     specifier,
   }));
+}
+
+function configLinesFor(relFile: string, content: string): string[] {
+  const base = path.posix.basename(relFile);
+  const lines = content.split(/\r?\n/);
+  // Docker treats a hash after an instruction as part of its arguments.
+  if (/^Dockerfile(?:\.|$)/i.test(base)) {
+    return lines.map((line) => (/^\s*#/.test(line) ? '' : line));
+  }
+  if (/\.(?:ya?ml|sh|bash)$/i.test(base) || YAML_RC_RE.test(base) || /^\.husky\//i.test(relFile)) {
+    // A hash in a quoted string or a URL fragment does not start a comment.
+    return lines.map((line) =>
+      line.replace(/'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|(?<!\S)#.*/g, (match) =>
+        match.startsWith('#') ? '' : match,
+      ),
+    );
+  }
+  return lines;
 }
 
 function scanConfigContent(
@@ -532,9 +549,10 @@ export async function analyzeUsageForPackages(
     }
 
     const rel = path.relative(cwd, file.path).replace(/\\/g, '/');
-    const content = SFC_EXTENSIONS.has(path.extname(file.path)) ? blankOutsideScriptBlocks(raw) : raw;
+    const isSfc = SFC_EXTENSIONS.has(path.extname(file.path));
+    const content = file.isSrc ? blankComments(isSfc ? blankOutsideScriptBlocks(raw) : raw) : raw;
     const imports = file.isSrc ? scanSourceContent(rel, content) : [];
-    const configLines = file.isCfg ? raw.split(/\r?\n/) : undefined;
+    const configLines = file.isCfg ? configLinesFor(rel, isSfc ? raw : content) : undefined;
     for (const [name, hits] of matches) {
       const fileHits = imports.filter((hit) => matchesPackageSpecifier(hit.specifier, name));
       hits.source.push(...fileHits);
