@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DependencyEdge, DependencyKind, LockfileGraph, LockfileNode } from '../types.js';
 import { parsePnpmYaml } from './pnpm.js';
@@ -530,6 +530,53 @@ export function parseYarnLockfile(
   };
 }
 
+async function discoverWorkspacePaths(cwd: string, patterns: string[]): Promise<Set<string>> {
+  const includes: string[] = [];
+  const excludes = new Set<string>();
+  for (const pattern of patterns) {
+    const clean = pattern.replace(/^!/, '').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!clean) continue;
+    if (pattern.startsWith('!')) excludes.add(clean);
+    else includes.push(clean);
+  }
+
+  const excludedTrees = [...excludes]
+    .filter((pattern) => pattern.endsWith('/**'))
+    .map((pattern) => pattern.slice(0, -2));
+  function excludedTree(rel: string): boolean {
+    return excludes.has('**') || excludedTrees.some((prefix) => rel.startsWith(prefix));
+  }
+
+  const paths = new Set<string>();
+  function add(rel: string) {
+    const parent = path.posix.dirname(rel);
+    const siblings = parent === '.' ? '*' : `${parent}/*`;
+    if (!excludes.has(rel) && !excludes.has(siblings)) paths.add(rel);
+  }
+
+  async function visit(dir: string, recursive: boolean): Promise<void> {
+    const entries = await readdir(path.join(cwd, dir), { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue;
+      const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      add(rel);
+      if (recursive && !excludes.has(`${rel}/**`)) await visit(rel, true);
+    }
+  }
+
+  for (const pattern of includes) {
+    const glob = path.posix.basename(pattern);
+    const parent = path.posix.dirname(pattern);
+    if (excludedTree(pattern)) continue;
+    if (glob === '*' || glob === '**') {
+      await visit(parent === '.' ? '' : parent, glob === '**');
+    } else {
+      add(pattern);
+    }
+  }
+  return paths;
+}
+
 /**
  * Load and parse `yarn.lock` (and root/workspace `package.json` manifests) from a project directory.
  */
@@ -559,33 +606,12 @@ export async function loadYarnLockfile(cwd: string): Promise<LockfileGraph> {
     ? rootManifest.workspaces
     : (rootManifest?.workspaces?.packages ?? []);
 
-  for (const pattern of patterns) {
-    const clean = pattern.replace(/\/\*$/, '').replace(/^\.\//, '');
-    if (!clean) continue;
-    if (pattern.endsWith('/*')) {
-      try {
-        const { readdir } = await import('node:fs/promises');
-        const entries = await readdir(path.join(cwd, ...clean.split('/')), { withFileTypes: true });
-        for (const ent of entries) {
-          if (!ent.isDirectory()) continue;
-          const rel = `${clean}/${ent.name}`;
-          try {
-            const wsPkg = await readFile(path.join(cwd, ...rel.split('/'), 'package.json'), 'utf8');
-            workspaceManifests[rel] = JSON.parse(wsPkg) as YarnManifestLike;
-          } catch {
-            // ignore directories without package.json
-          }
-        }
-      } catch {
-        // ignore missing workspace parent dir
-      }
-    } else {
-      try {
-        const wsPkg = await readFile(path.join(cwd, ...clean.split('/'), 'package.json'), 'utf8');
-        workspaceManifests[clean] = JSON.parse(wsPkg) as YarnManifestLike;
-      } catch {
-        // ignore missing workspace manifest
-      }
+  for (const rel of await discoverWorkspacePaths(cwd, patterns)) {
+    try {
+      const wsPkg = await readFile(path.join(cwd, rel, 'package.json'), 'utf8');
+      workspaceManifests[rel] = JSON.parse(wsPkg) as YarnManifestLike;
+    } catch {
+      // Directories without a readable manifest are not workspaces.
     }
   }
 
