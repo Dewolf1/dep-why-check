@@ -21,6 +21,7 @@ Options:
   --verbose        Show full Checked / Not checked breakdown
   --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
   --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities, or cannot be checked
+  --min-severity <level>  Minimum OSV severity for --fail-on-vuln (low, moderate, high, critical)
   --fail-on-unused Exit with code 1 if a direct dependency verdict is LIKELY SAFE
   --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
   --cwd <dir>      Project directory to inspect (default: current directory)
@@ -31,6 +32,35 @@ Examples:
   depwhy lodash
   depwhy debug --offline
   npx depwhy chalk debug ms --json`;
+
+const SEVERITY_LEVELS = {
+  low: 1,
+  moderate: 2,
+  high: 3,
+  critical: 4,
+} as const;
+
+type SeverityLevel = keyof typeof SEVERITY_LEVELS;
+
+function parseSeverityFlag(raw: string): SeverityLevel | undefined {
+  const normalized = raw.trim().toLowerCase();
+  return normalized in SEVERITY_LEVELS ? (normalized as SeverityLevel) : undefined;
+}
+
+export function parseVulnerabilitySeverity(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'medium') return SEVERITY_LEVELS.moderate;
+  if (normalized in SEVERITY_LEVELS) return SEVERITY_LEVELS[normalized as SeverityLevel];
+  if (/^\d+(?:\.\d+)?$/.test(normalized)) {
+    const score = Number.parseFloat(normalized);
+    if (score >= 9.0) return SEVERITY_LEVELS.critical;
+    if (score >= 7.0) return SEVERITY_LEVELS.high;
+    if (score >= 4.0) return SEVERITY_LEVELS.moderate;
+    if (score > 0) return SEVERITY_LEVELS.low;
+  }
+  return undefined;
+}
 
 async function getVersion(): Promise<string> {
   try {
@@ -57,6 +87,7 @@ export async function runCli(argv: string[]): Promise<number> {
         verbose: { type: 'boolean', default: false },
         'all-paths': { type: 'boolean', default: false },
         'fail-on-vuln': { type: 'boolean', default: false },
+        'min-severity': { type: 'string' },
         'fail-on-unused': { type: 'boolean', default: false },
         timeout: { type: 'string' },
         cwd: { type: 'string' },
@@ -94,6 +125,17 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  let minSeverity: SeverityLevel | undefined;
+  if (values['min-severity'] !== undefined) {
+    minSeverity = parseSeverityFlag(values['min-severity']);
+    if (!minSeverity) {
+      console.error(
+        `Error: Invalid --min-severity value "${values['min-severity']}". Expected one of: low, moderate, high, critical.`,
+      );
+      return 1;
+    }
+  }
+
   let timeoutMs: number | undefined;
   if (values.timeout !== undefined) {
     const trimmed = values.timeout.trim();
@@ -125,9 +167,16 @@ export async function runCli(argv: string[]): Promise<number> {
     }
 
     const hasMissing = reports.some((report) => !report.graph.found);
+    const minRank = minSeverity ? SEVERITY_LEVELS[minSeverity] : undefined;
     const hasVuln =
       values['fail-on-vuln'] &&
-      reports.some((report) => report.vulnerabilities.vulnerabilities.length > 0);
+      reports.some((report) =>
+        report.vulnerabilities.vulnerabilities.some((vuln) => {
+          if (minRank === undefined) return true;
+          const rank = parseVulnerabilitySeverity(vuln.severity);
+          return rank !== undefined && rank >= minRank;
+        }),
+      );
     const unchecked = values['fail-on-vuln']
       ? reports.filter((report) => report.graph.found && report.vulnerabilities.skippedReason)
       : [];

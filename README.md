@@ -89,6 +89,7 @@ Checked: lockfile, 1 file, scripts, config, registry/OSV · Not checked: dynamic
 | `--verbose` | Show full `Checked / Not checked` breakdown, affected dependency names, and scanned directories |
 | `--all-paths` | Show every simple dependency chain to the package, not just the shortest (up to 100 per copy; also in `--json` output as `allChains`) |
 | `--fail-on-vuln` | Exit with code 1 if OSV reports any known vulnerabilities, or cannot be checked. Cannot be combined with `--offline` |
+| `--min-severity <level>` | Minimum OSV severity threshold for `--fail-on-vuln` (`low`, `moderate`, `high`, or `critical`) |
 | `--fail-on-unused` | Exit with code 1 if a direct dependency verdict is `LIKELY SAFE` |
 | `--timeout <ms>` | Network timeout in milliseconds for registry/OSV lookups (default: `2500`) |
 | `--cwd <dir>` | Project directory to inspect (defaults to current working directory) |

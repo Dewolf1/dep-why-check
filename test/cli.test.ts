@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HELP_TEXT, runCli } from '../src/cli.js';
+import { HELP_TEXT, parseVulnerabilitySeverity, runCli } from '../src/cli.js';
 import { formatTerminal } from '../src/formatters/terminal.js';
 import { inspectPackage } from '../src/index.js';
 
@@ -42,6 +42,7 @@ describe('CLI', () => {
         --verbose        Show full Checked / Not checked breakdown
         --all-paths      Show every dependency chain to the package, not just the shortest (up to 100 per copy)
         --fail-on-vuln   Exit with code 1 if OSV reports any known vulnerabilities, or cannot be checked
+        --min-severity <level>  Minimum OSV severity for --fail-on-vuln (low, moderate, high, critical)
         --fail-on-unused Exit with code 1 if a direct dependency verdict is LIKELY SAFE
         --timeout <ms>   Network timeout in milliseconds for registry/OSV lookups (default: 2500)
         --cwd <dir>      Project directory to inspect (default: current directory)
@@ -590,6 +591,70 @@ describe('CLI', () => {
       } else {
         delete (process.stdout as { isTTY?: boolean }).isTTY;
       }
+    }
+  });
+
+  it('parses OSV named and CVSS numeric severities and filters --fail-on-vuln with --min-severity', async () => {
+    expect(parseVulnerabilitySeverity('LOW')).toBe(1);
+    expect(parseVulnerabilitySeverity('moderate')).toBe(2);
+    expect(parseVulnerabilitySeverity('MEDIUM')).toBe(2);
+    expect(parseVulnerabilitySeverity('6.5')).toBe(2);
+    expect(parseVulnerabilitySeverity('7.5')).toBe(3);
+    expect(parseVulnerabilitySeverity('9.8')).toBe(4);
+    expect(parseVulnerabilitySeverity(undefined)).toBeUndefined();
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(
+      await runCli(['express', '--cwd', fixtureDir, '--fail-on-vuln', '--min-severity', 'extreme']),
+    ).toBe(1);
+    expect(errorSpy.mock.calls.flat()).toEqual([
+      'Error: Invalid --min-severity value "extreme". Expected one of: low, moderate, high, critical.',
+    ]);
+
+    let vulns: Array<Record<string, unknown>> = [];
+    let osvStatus = 200;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        if (String(input).includes('osv.dev')) {
+          return osvStatus === 200
+            ? new Response(JSON.stringify({ vulns }), { status: 200 })
+            : new Response('', { status: osvStatus });
+        }
+        return new Response(JSON.stringify({ 'dist-tags': { latest: '4.22.3' }, time: {} }));
+      }),
+    );
+    try {
+      vulns = [
+        { id: 'GHSA-low', summary: 'Low issue', database_specific: { severity: 'LOW' } },
+        { id: 'GHSA-med', summary: 'Medium issue', severity: [{ type: 'CVSS_V3', score: '5.3' }] },
+      ];
+      expect(
+        await runCli(['express', '--cwd', fixtureDir, '--fail-on-vuln', '--min-severity', 'high']),
+      ).toBe(0);
+
+      vulns = [{ id: 'GHSA-hi', summary: 'High issue', severity: [{ type: 'CVSS_V3', score: '7.5' }] }];
+      expect(
+        await runCli(['express', '--cwd', fixtureDir, '--fail-on-vuln', '--min-severity', 'high']),
+      ).toBe(1);
+
+      vulns = [
+        { id: 'GHSA-crit', summary: 'Critical issue', database_specific: { severity: 'CRITICAL' } },
+      ];
+      expect(
+        await runCli(['express', '--cwd', fixtureDir, '--fail-on-vuln', '--min-severity', 'critical']),
+      ).toBe(1);
+
+      vulns = [];
+      osvStatus = 503;
+      expect(
+        await runCli(['express', '--cwd', fixtureDir, '--fail-on-vuln', '--min-severity', 'high']),
+      ).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+      errorSpy.mockRestore();
+      logSpy.mockRestore();
     }
   });
 });
