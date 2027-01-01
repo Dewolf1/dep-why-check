@@ -124,4 +124,4 @@ export { fetchRegistryInfo, fetchVulnerabilities } from './analyzers/registry.js
 export { buildVerdict } from './formatters/plain-english.js';
 export { formatTerminal } from './formatters/terminal.js';
 export { formatJson } from './formatters/json.js';
-
+export { formatMarkdown } from './formatters/markdown.js';
