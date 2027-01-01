@@ -427,11 +427,19 @@ export function parseYarnLockfile(
   const wireManifestDeps = (nodeId: string, manifest: YarnManifestLike | undefined) => {
     const node = nodes.get(nodeId);
     if (!node || !manifest) return;
-    const seen = new Set(node.edges.map((e) => e.name));
+    const locked = new Map(node.edges.map((edge) => [edge.name, edge]));
+    const seen = new Set<string>();
     const add = (deps: Record<string, string> | undefined, kind: DependencyKind) => {
       if (!deps) return;
       for (const [depName, range] of Object.entries(deps)) {
         if (seen.has(depName)) continue;
+        const edge = locked.get(depName);
+        if (edge) {
+          // Berry folds workspace dev dependencies into dependencies. Keep explicit optional and peer edges.
+          if (nodeId === '' || edge.kind === 'prod') edge.kind = kind;
+          seen.add(depName);
+          continue;
+        }
         const targetId = resolveDepTarget(depName, range);
         if (targetId !== undefined) {
           seen.add(depName);
@@ -447,24 +455,10 @@ export function parseYarnLockfile(
     add(manifest.dependencies, 'prod');
     add(manifest.optionalDependencies, 'optional');
     add(manifest.peerDependencies, 'peer');
-    if (nodeId === '') {
-      add(manifest.devDependencies, 'dev');
-    }
+    add(manifest.devDependencies, 'dev');
   };
 
   // Second pass: wire transitive edges from lockfile entries
-  const rootKindsFromManifest = new Map<string, DependencyKind>();
-  for (const [dep, kind] of [
-    ...Object.entries(rootManifest?.dependencies ?? {}).map(([d]) => [d, 'prod'] as const),
-    ...Object.entries(rootManifest?.optionalDependencies ?? {}).map(([d]) => [d, 'optional'] as const),
-    ...Object.entries(rootManifest?.peerDependencies ?? {}).map(([d]) => [d, 'peer'] as const),
-    ...Object.entries(rootManifest?.devDependencies ?? {}).map(([d]) => [d, 'dev'] as const),
-  ]) {
-    if (!rootKindsFromManifest.has(dep)) {
-      rootKindsFromManifest.set(dep, kind);
-    }
-  }
-
   for (const { entry, nodeId } of entryNodes) {
     const node = nodes.get(nodeId);
     if (!node) continue;
@@ -476,12 +470,7 @@ export function parseYarnLockfile(
         const targetId = resolveDepTarget(depName, range);
         if (targetId !== undefined) {
           seen.add(depName);
-          const kind: DependencyKind =
-            nodeId === '' && rootKindsFromManifest.has(depName)
-              ? rootKindsFromManifest.get(depName)!
-              : baseKind === 'prod' && entry.optionalMeta.has(depName)
-                ? 'optional'
-                : baseKind;
+          const kind = baseKind === 'prod' && entry.optionalMeta.has(depName) ? 'optional' : baseKind;
           node.edges.push({
             name: depName,
             targetId,

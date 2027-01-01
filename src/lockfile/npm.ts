@@ -230,8 +230,10 @@ export function parseNpmLockfile(
     addEdges(entry.dependencies, 'prod');
     addEdges(entry.optionalDependencies, 'optional');
     addEdges(entry.peerDependencies, 'peer');
-    if (nodeId === '') {
+    if (!nodeId.includes('node_modules/')) {
       addEdges(entry.devDependencies, 'dev');
+    }
+    if (nodeId === '') {
       // Connect root to workspace packages so transitive chains traverse workspaces
       for (const wsId of workspaceNodeIds) {
         const wsNode = nodes.get(wsId);
