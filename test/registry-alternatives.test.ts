@@ -31,6 +31,33 @@ describe('alternatives', () => {
     expect(getAlternativeSuggestion('inherits')?.alternative).toContain('class');
   });
 
+  it('suggests native replacements for legacy lodash micro-packages and utilities', () => {
+    expect(getAlternativeSuggestion('lodash.clonedeep')).toMatchObject({
+      alternative: 'structuredClone()',
+      minNodeVersion: '20',
+    });
+    expect(getAlternativeSuggestion('lodash.get')?.alternative).toContain('Optional chaining');
+    expect(getAlternativeSuggestion('lodash.debounce')?.alternative).toContain('es-toolkit');
+    expect(getAlternativeSuggestion('lodash.throttle')?.alternative).toContain('es-toolkit');
+    expect(getAlternativeSuggestion('deep-equal')).toMatchObject({
+      alternative: 'util.isDeepStrictEqual()',
+      minNodeVersion: '20',
+    });
+    expect(getAlternativeSuggestion('pad-left')?.alternative).toBe('String.prototype.padStart()');
+    expect(getAlternativeSuggestion('pad-right')?.alternative).toBe('String.prototype.padEnd()');
+    expect(getAlternativeSuggestion('url-parse')).toMatchObject({
+      alternative: 'Native URL / URLSearchParams',
+      minNodeVersion: '20',
+    });
+    expect(getAlternativeSuggestion('moment-timezone')?.alternative).toContain('Intl.DateTimeFormat');
+    expect(getAlternativeSuggestion('uuidv4')).toMatchObject({
+      alternative: 'crypto.randomUUID()',
+      minNodeVersion: '20',
+    });
+    expect(getAlternativeSuggestion('is-number')?.alternative).toContain('Number.isFinite');
+    expect(getAlternativeSuggestion('trim')?.alternative).toBe('String.prototype.trim()');
+  });
+
   it('returns undefined for unknown packages', () => {
     expect(getAlternativeSuggestion('some-random-pkg')).toBeUndefined();
   });

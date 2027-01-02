@@ -104,6 +104,58 @@ const ALTERNATIVES: Record<string, Omit<AlternativeSuggestion, 'packageName'>> =
     alternative: 'URLSearchParams',
     note: 'Built into Node and browsers; legacy querystring is deprecated.',
   },
+  'lodash.clonedeep': {
+    alternative: 'structuredClone()',
+    note: 'Built into Node 20+ and all modern browsers for deep cloning structured values.',
+    minNodeVersion: '20',
+  },
+  'lodash.get': {
+    alternative: 'Optional chaining (obj?.a?.b)',
+    note: 'Built into standard JavaScript (ES2020+).',
+  },
+  'lodash.debounce': {
+    alternative: 'Inline setTimeout/clearTimeout helper or es-toolkit',
+    note: 'A few lines of standard JS or tree-shakeable es-toolkit replace standalone lodash helpers.',
+  },
+  'lodash.throttle': {
+    alternative: 'Inline timer guard or es-toolkit',
+    note: 'A few lines of standard JS or tree-shakeable es-toolkit replace standalone lodash helpers.',
+  },
+  'deep-equal': {
+    alternative: 'util.isDeepStrictEqual()',
+    note: 'Built into node:util for strict structural equality checks.',
+    minNodeVersion: '20',
+  },
+  'pad-left': {
+    alternative: 'String.prototype.padStart()',
+    note: 'Built into standard JavaScript.',
+  },
+  'pad-right': {
+    alternative: 'String.prototype.padEnd()',
+    note: 'Built into standard JavaScript.',
+  },
+  'url-parse': {
+    alternative: 'Native URL / URLSearchParams',
+    note: 'WHATWG URL and URLSearchParams are built into Node 20+ and modern browsers.',
+    minNodeVersion: '20',
+  },
+  'moment-timezone': {
+    alternative: 'Intl.DateTimeFormat({ timeZone })',
+    note: 'Native Intl.DateTimeFormat formats dates in IANA time zones without bundling tzdata.',
+  },
+  uuidv4: {
+    alternative: 'crypto.randomUUID()',
+    note: 'Built into node:crypto and Web Crypto API (uuidv4 is deprecated).',
+    minNodeVersion: '20',
+  },
+  'is-number': {
+    alternative: 'typeof x === "number" && Number.isFinite(x)',
+    note: 'Standard JavaScript numeric check without extra dependencies.',
+  },
+  trim: {
+    alternative: 'String.prototype.trim()',
+    note: 'Built into standard JavaScript.',
+  },
 };
 
 /**
